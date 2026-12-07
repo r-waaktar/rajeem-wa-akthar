@@ -317,5 +317,13 @@ export const INITIAL_SEED: AppDatabase = {
     merchantId: "",
     isEnabled: true,
   },
+  themeSettings: {
+    preset: "emerald",
+    backgroundMode: "light",
+    primaryColor: "#059669",
+    storeTitle: "رجيم وأكثر",
+    storeTagline: "أكل يهتم فيك",
+    logoUrl: "/logo.jpg",
+  },
   restaurantWhatsapp: "966550000000",
 };

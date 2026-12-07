@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Tag,
   MessageSquare,
+  Palette,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { href: "/admin/promotions", label: "العروض الترويجية", icon: Tag, permissionKey: "managePromotions" as const },
   { href: "/admin/finance", label: "المالية والفواتير والتقارير", icon: Wallet, permissionKey: "manageFinance" as const },
   { href: "/admin/complaints", label: "الشكاوى والاقتراحات", icon: MessageSquare, permissionKey: "manageComplaints" as const },
+  { href: "/admin/appearance", label: "المظهر والثيمات", icon: Palette, permissionKey: "manageCatalog" as const },
   { href: "/admin/staff", label: "الموظفين والصلاحيات", icon: Shield, permissionKey: "manageStaff" as const },
 ];
 
@@ -75,7 +77,7 @@ function AdminSidebarNav() {
 }
 
 function StaffLoginGate() {
-  const { loginStaffByPin } = useStore();
+  const { db, loginStaffByPin } = useStore();
   const [pin, setPin] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
@@ -91,11 +93,13 @@ function StaffLoginGate() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100 to-slate-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-7 shadow-sm">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-4">
-          <Lock className="w-6 h-6" />
-        </div>
+        <img
+          src={db.themeSettings.logoUrl || "/logo.jpg"}
+          alt={db.themeSettings.storeTitle}
+          className="w-20 h-20 rounded-2xl object-cover mx-auto mb-4 border border-amber-300/70 shadow-sm bg-black"
+        />
         <h1 className="text-xl font-extrabold text-center text-slate-900">
-          دخول لوحة تحكم المطعم
+          دخول لوحة تحكم {db.themeSettings.storeTitle}
         </h1>
         <p className="text-xs text-slate-500 text-center mt-1 mb-6">
           هذه المنطقة مخصصة للمدير والموظفين المصرح لهم فقط
@@ -192,12 +196,16 @@ export function AdminShell({
       <aside className="lg:w-72 bg-white border-b lg:border-b-0 lg:border-l border-slate-200 flex flex-col shrink-0">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
           <Link href="/admin" className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-extrabold text-lg">
-              ر
-            </div>
+            <img
+              src={db.themeSettings.logoUrl || "/logo.jpg"}
+              alt={db.themeSettings.storeTitle}
+              className="w-11 h-11 rounded-xl object-cover border border-amber-300/60 bg-black shrink-0"
+            />
             <div>
-              <div className="font-extrabold text-slate-900 leading-tight">رجيم وأكثر</div>
-              <div className="text-xs text-slate-500">لوحة إدارة المطعم</div>
+              <div className="font-extrabold text-slate-900 leading-tight">
+                {db.themeSettings.storeTitle}
+              </div>
+              <div className="text-xs text-slate-500">{db.themeSettings.storeTagline}</div>
             </div>
           </Link>
         </div>

@@ -25,6 +25,7 @@ import {
   SubscriptionPackage,
   SubscriptionQuota,
   TaxInvoice,
+  ThemeSettings,
 } from "@/types/database";
 import { INITIAL_SEED } from "./seed";
 import { isSupabaseConfigured } from "./supabase";
@@ -163,6 +164,7 @@ interface StoreContextValue {
     rating: { rating: number; comment?: string }
   ) => ActionResult;
   updatePaymentGatewaySettings: (settings: PaymentGatewaySettings) => ActionResult;
+  updateThemeSettings: (theme: ThemeSettings) => ActionResult;
   recordSubscriptionPayment: (
     subscriptionId: string,
     payment: { amount: number; paymentMethod: PaymentMethod; notes?: string }
@@ -239,6 +241,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             receiptVouchers: parsed.receiptVouchers ?? INITIAL_SEED.receiptVouchers,
             businessProfile: parsed.businessProfile ?? INITIAL_SEED.businessProfile,
             paymentGateway: parsed.paymentGateway ?? INITIAL_SEED.paymentGateway,
+            themeSettings: parsed.themeSettings ?? INITIAL_SEED.themeSettings,
             subscriptions: (parsed.subscriptions ?? INITIAL_SEED.subscriptions).map((sub) => ({
               ...sub,
               totalAmount: sub.totalAmount ?? 0,
@@ -295,6 +298,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("storage", handleStorage);
     };
   }, []);
+
+  // Apply theme settings to document root
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const theme = db.themeSettings ?? INITIAL_SEED.themeSettings;
+    document.documentElement.style.setProperty("--brand-primary", theme.primaryColor || "#059669");
+    document.documentElement.setAttribute("data-theme-bg", theme.backgroundMode || "light");
+    document.documentElement.setAttribute("data-theme-preset", theme.preset || "emerald");
+  }, [db.themeSettings]);
 
   const commitDb = useCallback((updater: (prev: AppDatabase) => AppDatabase) => {
     setDb((prev) => {
@@ -1767,6 +1779,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [commitDb]
   );
 
+  const updateThemeSettings = useCallback(
+    (theme: ThemeSettings): ActionResult => {
+      commitDb((prev) => ({
+        ...prev,
+        themeSettings: theme,
+      }));
+      return { ok: true };
+    },
+    [commitDb]
+  );
+
   const resetDemoData = useCallback(() => {
     commitDb(() => INITIAL_SEED);
   }, [commitDb]);
@@ -1806,6 +1829,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     replyToComplaint,
     rateComplaintSolution,
     updatePaymentGatewaySettings,
+    updateThemeSettings,
     recordSubscriptionPayment,
     updateBusinessProfile,
     recordMealSelection,

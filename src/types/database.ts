@@ -158,6 +158,18 @@ export interface PaymentGatewaySettings {
   isEnabled: boolean;
 }
 
+export type ThemePreset = "emerald" | "gold-dark" | "teal" | "royal";
+export type ThemeBackground = "light" | "warm" | "dark";
+
+export interface ThemeSettings {
+  preset: ThemePreset;
+  backgroundMode: ThemeBackground;
+  primaryColor: string;
+  storeTitle: string;
+  storeTagline: string;
+  logoUrl: string;
+}
+
 export interface Promotion {
   id: string;
   title: string;
@@ -239,6 +251,7 @@ export interface AppDatabase {
   staff: StaffUser[];
   businessProfile: BusinessProfile;
   paymentGateway: PaymentGatewaySettings;
+  themeSettings: ThemeSettings;
   restaurantWhatsapp: string;
   lastUpdatedAt: string;
 }

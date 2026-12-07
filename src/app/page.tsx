@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import {
   LayoutDashboard,
@@ -7,36 +9,48 @@ import {
   RefreshCw,
   ArrowLeft,
 } from "lucide-react";
+import { useStore } from "@/lib/store";
 
 export default function HomePage() {
+  const { db } = useStore();
+  const theme = db.themeSettings;
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-white to-slate-50 flex flex-col">
+    <div className="min-h-screen bg-gradient-to-b from-emerald-50/70 via-white to-slate-50 flex flex-col">
       <header className="border-b border-emerald-100 bg-white/80 backdrop-blur-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-extrabold text-xl shadow-sm">
-              ر
-            </div>
+            <img
+              src={theme.logoUrl || "/logo.jpg"}
+              alt={theme.storeTitle}
+              className="w-12 h-12 rounded-xl object-cover border border-amber-300/60 shadow-sm bg-black"
+            />
             <div>
-              <h1 className="text-xl font-extrabold text-slate-900">رجيم وأكثر</h1>
-              <p className="text-xs text-slate-500">نظام إدارة الاشتراكات والوجبات الصحية</p>
+              <h1 className="text-xl font-extrabold text-slate-900">{theme.storeTitle}</h1>
+              <p className="text-xs text-slate-500">{theme.storeTagline}</p>
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            الإصدار الأول – متزامن لحظياً
+            نظام متكامل – متزامن لحظياً
           </span>
         </div>
       </header>
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-12 flex flex-col justify-center">
-        <div className="text-center max-w-2xl mx-auto mb-12">
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-4">
-            إدارة متكاملة لاشتراكات مطعم <span className="text-emerald-600">رجيم وأكثر</span>
+        <div className="text-center max-w-2xl mx-auto mb-10">
+          <img
+            src={theme.logoUrl || "/logo.jpg"}
+            alt={theme.storeTitle}
+            className="w-28 h-28 rounded-3xl object-cover mx-auto mb-5 shadow-md border-2 border-amber-400/70 bg-black"
+          />
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-3">
+            إدارة متكاملة لاشتراكات مطعم{" "}
+            <span className="text-emerald-600">{theme.storeTitle}</span>
           </h2>
           <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
-            نظام موحد لإدارة المشتركين، التحكم الدقيق بحصص كل نوع وجبة، إدارة التصنيفات بمرونة كاملة،
-            وتجربة مخصصة للعملاء لمتابعة وجباتهم وتجديد اشتراكاتهم.
+            {theme.storeTagline} — نظام موحد لإدارة المشتركين، التحكم الدقيق بحصص الوجبات،
+            الفواتير الضريبية (ZATCA QR)، وبوابة العملاء.
           </p>
         </div>
 
@@ -52,8 +66,8 @@ export default function HomePage() {
               </div>
               <h3 className="text-2xl font-bold text-slate-900 mb-2">لوحة تحكم المطعم</h3>
               <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                للموظفين والإدارة: البحث عن المشتركين برقم الهوية أو الجوال، إنشاء اشتراكات جديدة،
-                صرف الوجبات مع المنع التلقائي عند اكتمال الحد، وإدارة التصنيفات والوجبات.
+                للمدير والموظفين (محمية برمز الدخول): إدارة المشتركين، الموافقة على الطلبات،
+                المالية والفواتير الضريبية، العروض، والمظهر.
               </p>
             </div>
             <div className="inline-flex items-center gap-2 text-emerald-700 font-bold text-sm">
@@ -73,8 +87,8 @@ export default function HomePage() {
               </div>
               <h3 className="text-2xl font-bold text-slate-900 mb-2">تطبيق العملاء والمشتركين</h3>
               <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                للعملاء: تسجيل الدخول برقم الهوية أو الجوال، الاطلاع على تفاصيل الاشتراك الحالي،
-                متابعة الوجبات المخصصة والمتبقية لكل نوع، وتجديد الاشتراك بسهولة.
+                للعملاء: التسجيل الذاتي، متابعة الوجبات والحصص، إهداء الوجبات للأصدقاء، الفواتير
+                الضريبية، وتقديم الشكاوى والاقتراحات.
               </p>
             </div>
             <div className="inline-flex items-center gap-2 text-teal-700 font-bold text-sm">
@@ -97,9 +111,9 @@ export default function HomePage() {
           <div className="bg-white/70 border border-slate-200 rounded-xl p-4 flex items-start gap-3">
             <UtensilsCrossed className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <div className="font-bold text-slate-800">كتالوج مرن 100%</div>
+              <div className="font-bold text-slate-800">كتالوج وثيمات مرنة</div>
               <div className="text-slate-500 text-xs mt-1">
-                إضافة وتعديل وحذف التصنيفات والوجبات من لوحة التحكم دون تدخل برمجي.
+                إدارة الأصناف والباقات وتغيير ألوان وثيم النظام والشعار من لوحة التحكم.
               </div>
             </div>
           </div>

@@ -254,12 +254,16 @@ export default function CustomerPortalPage() {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-extrabold">
-              ر
-            </div>
+            <img
+              src={db.themeSettings.logoUrl || "/logo.jpg"}
+              alt={db.themeSettings.storeTitle}
+              className="w-10 h-10 rounded-xl object-cover border border-amber-300/60 bg-black shrink-0"
+            />
             <div>
-              <div className="font-extrabold text-slate-900 text-sm">رجيم وأكثر</div>
-              <div className="text-[11px] text-slate-500">بوابة العملاء والمشتركين</div>
+              <div className="font-extrabold text-slate-900 text-sm">
+                {db.themeSettings.storeTitle}
+              </div>
+              <div className="text-[11px] text-slate-500">{db.themeSettings.storeTagline}</div>
             </div>
           </div>
 
