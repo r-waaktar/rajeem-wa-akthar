@@ -1,0 +1,1369 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  ShieldCheck,
+  Smartphone,
+  LogOut,
+  Calendar,
+  Utensils,
+  RefreshCw,
+  CheckCircle2,
+  AlertOctagon,
+  Plus,
+  History,
+  Clock,
+  MessageCircle,
+  User,
+  FileText,
+  Receipt,
+  Gift,
+  Share2,
+  MessageSquare,
+  Star,
+  Send,
+  UserPlus,
+  CreditCard,
+} from "lucide-react";
+import { TaxInvoiceModal, ReceiptVoucherModal } from "@/components/TaxInvoiceModal";
+import { PortalPaymentModal } from "@/components/PortalPaymentModal";
+import { useStore } from "@/lib/store";
+import {
+  ComplaintType,
+  ReceiptVoucher,
+  SubscriptionPackage,
+  TaxInvoice,
+} from "@/types/database";
+
+export default function CustomerPortalPage() {
+  const {
+    db,
+    hydrated,
+    requestMealSelection,
+    requestSubscriptionRenewal,
+    submitCustomerRegistration,
+    submitComplaint,
+    rateComplaintSolution,
+    giftMealToFriend,
+  } = useStore();
+
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+  const [loginMode, setLoginMode] = useState<"phone" | "nationalId">("phone");
+  const [identifier, setIdentifier] = useState("");
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [loggedCustomerId, setLoggedCustomerId] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [registerSuccess, setRegisterSuccess] = useState<string | null>(null);
+
+  const [regForm, setRegForm] = useState({
+    fullName: "",
+    nationalId: "",
+    phone: "",
+    notes: "",
+    packageId: db.packages.find((p) => p.isActive)?.id ?? "",
+  });
+
+  // Payment Gateway Modal target: either "register" or "renew"
+  const [paymentTarget, setPaymentTarget] = useState<{
+    mode: "register" | "renew";
+    pkg: SubscriptionPackage;
+  } | null>(null);
+
+  const [portalAlert, setPortalAlert] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+  const [viewInvoice, setViewInvoice] = useState<TaxInvoice | null>(null);
+  const [viewVoucher, setViewVoucher] = useState<ReceiptVoucher | null>(null);
+  const [giftMealId, setGiftMealId] = useState("");
+  const [friendIdentifier, setFriendIdentifier] = useState("");
+
+  // Complaints & Satisfaction state
+  const [cmpType, setCmpType] = useState<ComplaintType>("complaint");
+  const [cmpSubject, setCmpSubject] = useState("");
+  const [cmpMessage, setCmpMessage] = useState("");
+  const [ratingDrafts, setRatingDrafts] = useState<
+    Record<string, { rating: number; comment: string }>
+  >({});
+
+  const loggedCustomer = useMemo(
+    () => db.customers.find((c) => c.id === loggedCustomerId) ?? null,
+    [db.customers, loggedCustomerId]
+  );
+
+  const activeSub = useMemo(
+    () =>
+      loggedCustomer
+        ? db.subscriptions.find(
+            (s) => s.customerId === loggedCustomer.id && s.status === "active"
+          ) ?? null
+        : null,
+    [db.subscriptions, loggedCustomer]
+  );
+
+  const activeQuotas = useMemo(
+    () => (activeSub ? db.quotas.filter((q) => q.subscriptionId === activeSub.id) : []),
+    [db.quotas, activeSub]
+  );
+
+  const activeSelections = useMemo(
+    () =>
+      activeSub
+        ? db.selections.filter((s) => s.subscriptionId === activeSub.id)
+        : [],
+    [db.selections, activeSub]
+  );
+
+  const customerPendingRequests = useMemo(
+    () =>
+      activeSub
+        ? db.mealRequests.filter(
+            (r) => r.subscriptionId === activeSub.id && r.status === "pending"
+          )
+        : [],
+    [db.mealRequests, activeSub]
+  );
+
+  const customerPendingRenewals = useMemo(
+    () =>
+      loggedCustomer
+        ? db.renewalRequests.filter(
+            (r) => r.customerId === loggedCustomer.id && r.status === "pending"
+          )
+        : [],
+    [db.renewalRequests, loggedCustomer]
+  );
+
+  const customerInvoices = useMemo(
+    () =>
+      loggedCustomer
+        ? db.taxInvoices.filter((inv) => inv.customerId === loggedCustomer.id)
+        : [],
+    [db.taxInvoices, loggedCustomer]
+  );
+
+  const customerVouchers = useMemo(
+    () =>
+      loggedCustomer
+        ? db.receiptVouchers.filter((rv) => rv.customerId === loggedCustomer.id)
+        : [],
+    [db.receiptVouchers, loggedCustomer]
+  );
+
+  const customerComplaints = useMemo(
+    () =>
+      loggedCustomer
+        ? db.complaints.filter((c) => c.customerId === loggedCustomer.id)
+        : [],
+    [db.complaints, loggedCustomer]
+  );
+
+  const handleRequestOtp = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    const val = identifier.trim();
+    if (!val) {
+      setAuthError("يرجى إدخال رقم الهوية الوطنية أو رقم الجوال.");
+      return;
+    }
+    const found = db.customers.find((c) =>
+      loginMode === "phone" ? c.phone === val : c.nationalId === val
+    );
+    if (!found) {
+      setAuthError("لم يتم العثور على حساب مشترك مطابق لهذه البيانات.");
+      return;
+    }
+    setOtpStep(true);
+  };
+
+  const handleVerifyOtp = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    if (otpCode.trim() !== "1234") {
+      setAuthError("رمز التحقق غير صحيح. يرجى التأكد من الرمز المرسل إليك.");
+      return;
+    }
+    const val = identifier.trim();
+    const found = db.customers.find((c) =>
+      loginMode === "phone" ? c.phone === val : c.nationalId === val
+    );
+    if (found) {
+      setLoggedCustomerId(found.id);
+      setOtpStep(false);
+      setOtpCode("");
+    }
+  };
+
+  const handleRequestMeal = (mealId: string) => {
+    if (!activeSub || !loggedCustomer) return;
+    const res = requestMealSelection(activeSub.id, loggedCustomer.id, mealId, 1);
+    if (!res.ok) {
+      setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب الوجبة." });
+    } else {
+      const mealName = db.meals.find((m) => m.id === mealId)?.name ?? "الوجبة";
+      setPortalAlert({
+        type: "ok",
+        text: `تم إرسال طلب صرف وجبة "${mealName}" للموظف. سيتم خصمها من رصيدك فور موافقة الموظف.`,
+      });
+    }
+  };
+
+  const handleRenewPackage = (packageId: string) => {
+    if (!loggedCustomer) return;
+    const pkg = db.packages.find((p) => p.id === packageId && p.isActive);
+    if (!pkg) return;
+
+    if (activeSub) {
+      setPortalAlert({
+        type: "err",
+        text: `لديك اشتراك فعال حالياً (${activeSub.packageName}) ينتهي في ${activeSub.endDate}. لا يمكن تجديد الاشتراك قبل انتهائه.`,
+      });
+      return;
+    }
+
+    if (db.paymentGateway.isEnabled) {
+      setPaymentTarget({ mode: "renew", pkg });
+      return;
+    }
+
+    const res = requestSubscriptionRenewal(loggedCustomer.id, packageId);
+    if (!res.ok) {
+      setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب التجديد." });
+    } else {
+      setPortalAlert({
+        type: "ok",
+        text: "تم إرسال طلب تجديد الاشتراك بنجاح، وسيتم تفعيله فور تأكيد السداد وموافقة الموظف.",
+      });
+    }
+  };
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500">
+        جاري التحميل...
+      </div>
+    );
+  }
+
+  const restaurantWa = db.restaurantWhatsapp.replace(/[^\d]/g, "");
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-teal-50/70 via-slate-50 to-white">
+      {/* Header - Customer Only (No Admin Link) */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
+        <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-extrabold">
+              ر
+            </div>
+            <div>
+              <div className="font-extrabold text-slate-900 text-sm">رجيم وأكثر</div>
+              <div className="text-[11px] text-slate-500">بوابة العملاء والمشتركين</div>
+            </div>
+          </div>
+
+          {loggedCustomer && (
+            <button
+              type="button"
+              onClick={() => {
+                setLoggedCustomerId(null);
+                setPortalAlert(null);
+              }}
+              className="text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg inline-flex items-center gap-1"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              تسجيل الخروج
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto px-4 py-8">
+        {!loggedCustomer ? (
+          <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+            {/* Switch between Login & New Customer Registration */}
+            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab("login");
+                  setAuthError(null);
+                  setRegisterSuccess(null);
+                }}
+                className={`py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                  authTab === "login"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600"
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                تسجيل دخول مشترك
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab("register");
+                  setAuthError(null);
+                  setOtpStep(false);
+                }}
+                className={`py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                  authTab === "register"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600"
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                تسجيل مشترك جديد
+              </button>
+            </div>
+
+            {authError && (
+              <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                {authError}
+              </div>
+            )}
+
+            {registerSuccess && (
+              <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold px-3.5 py-3 rounded-xl flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{registerSuccess}</span>
+              </div>
+            )}
+
+            {authTab === "register" ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setAuthError(null);
+                  setRegisterSuccess(null);
+                  if (!regForm.fullName.trim() || (!regForm.phone.trim() && !regForm.nationalId.trim())) {
+                    setAuthError("يرجى إدخال الاسم ورقم الجوال أو الهوية الوطنية.");
+                    return;
+                  }
+                  const chosenPkg = db.packages.find(
+                    (p) => p.id === (regForm.packageId || db.packages[0]?.id) && p.isActive
+                  );
+                  if (!chosenPkg) {
+                    setAuthError("يرجى اختيار باقة اشتراك متاحة.");
+                    return;
+                  }
+                  if (db.paymentGateway.isEnabled) {
+                    setPaymentTarget({ mode: "register", pkg: chosenPkg });
+                    return;
+                  }
+                  const res = submitCustomerRegistration({
+                    fullName: regForm.fullName,
+                    nationalId: regForm.nationalId,
+                    phone: regForm.phone,
+                    notes: regForm.notes,
+                    packageId: chosenPkg.id,
+                  });
+                  if (!res.ok) setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
+                  else {
+                    setRegisterSuccess(
+                      "تم إرسال طلب اشتراكك بنجاح! بانتظار المراجعة والموافقة النهائية من إدارة المطعم."
+                    );
+                    setRegForm({ ...regForm, fullName: "", nationalId: "", phone: "", notes: "" });
+                  }
+                }}
+                className="space-y-4"
+              >
+                <div className="text-center mb-2">
+                  <h1 className="text-lg font-extrabold text-slate-900">
+                    تسجيل اشتراك جديد في رجيم وأكثر
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    أدخل بياناتك واختر الباقة وأكمل الدفع؛ يتفعل الاشتراك بعد موافقة إدارة المطعم
+                  </p>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      الاسم الكامل *
+                    </label>
+                    <input
+                      type="text"
+                      value={regForm.fullName}
+                      onChange={(e) => setRegForm((f) => ({ ...f, fullName: e.target.value }))}
+                      placeholder="مثال: محمد عبدالله السالم"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      رقم الجوال *
+                    </label>
+                    <input
+                      type="text"
+                      value={regForm.phone}
+                      onChange={(e) => setRegForm((f) => ({ ...f, phone: e.target.value }))}
+                      placeholder="05XXXXXXXX"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      رقم الهوية الوطنية
+                    </label>
+                    <input
+                      type="text"
+                      value={regForm.nationalId}
+                      onChange={(e) => setRegForm((f) => ({ ...f, nationalId: e.target.value }))}
+                      placeholder="10XXXXXXXX"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      ملاحظات غذائية أو صحية (اختياري)
+                    </label>
+                    <input
+                      type="text"
+                      value={regForm.notes}
+                      onChange={(e) => setRegForm((f) => ({ ...f, notes: e.target.value }))}
+                      placeholder="حساسية طعام أو تفضيلات..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    اختر الباقة المناسبة *
+                  </label>
+                  <div className="space-y-2">
+                    {db.packages
+                      .filter((p) => p.isActive)
+                      .map((pkg) => {
+                        const selected = (regForm.packageId || db.packages[0]?.id) === pkg.id;
+                        return (
+                          <label
+                            key={pkg.id}
+                            className={`flex items-center justify-between gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                              selected
+                                ? "border-teal-500 bg-teal-50/70"
+                                : "border-slate-200 bg-slate-50/50"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <input
+                                type="radio"
+                                name="regPackage"
+                                checked={selected}
+                                onChange={() => setRegForm((f) => ({ ...f, packageId: pkg.id }))}
+                                className="accent-teal-600"
+                              />
+                              <div>
+                                <div className="text-xs font-extrabold text-slate-900">
+                                  {pkg.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {pkg.totalMeals} وجبة • {pkg.durationDays} يوم
+                                </div>
+                              </div>
+                            </div>
+                            <span className="text-sm font-extrabold text-teal-700 shrink-0">
+                              {pkg.price} ر.س
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  {db.paymentGateway.isEnabled
+                    ? "المتابعة لبوابة الدفع وإرسال الطلب"
+                    : "إرسال طلب الاشتراك للمطعم"}
+                </button>
+              </form>
+            ) : !otpStep ? (
+              <>
+                <div className="text-center mb-5">
+                  <h1 className="text-xl font-extrabold text-slate-900">
+                    تسجيل دخول المشتركين
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-1">
+                    ادخل برقم الجوال أو رقم الهوية الوطنية لمتابعة اشتراكك ووجباتك
+                  </p>
+                </div>
+                <form onSubmit={handleRequestOtp} className="space-y-4">
+                <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setLoginMode("phone")}
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      loginMode === "phone"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    رقم الجوال
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLoginMode("nationalId")}
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      loginMode === "nationalId"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    رقم الهوية الوطنية
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {loginMode === "phone" ? "رقم الجوال" : "رقم الهوية الوطنية"}
+                  </label>
+                  <input
+                    type="text"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={
+                      loginMode === "phone" ? "05XXXXXXXX" : "10XXXXXXXX"
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm"
+                >
+                  متابعة وإرسال رمز التحقق
+                </button>
+              </form>
+              </>
+            ) : (
+              <form onSubmit={handleVerifyOtp} className="space-y-4">
+                <div className="bg-teal-50 border border-teal-200 rounded-xl p-3 text-xs text-teal-900 flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                  <span>
+                    تم إرسال رمز تحقق آمن إلى حسابك. (للتجربة استخدم الرمز:{" "}
+                    <strong>1234</strong>)
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    رمز التحقق (OTP)
+                  </label>
+                  <input
+                    type="text"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="أدخل رمز التحقق"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-center tracking-widest font-bold text-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOtpStep(false)}
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold"
+                  >
+                    رجوع
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold"
+                  >
+                    تحقق ودخول
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Customer Welcome Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                {loggedCustomer.imageUrl ? (
+                  <img
+                    src={loggedCustomer.imageUrl}
+                    alt={loggedCustomer.fullName}
+                    className="w-14 h-14 rounded-2xl object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                    <User className="w-6 h-6" />
+                  </div>
+                )}
+                <div>
+                  <h1 className="text-xl font-extrabold text-slate-900">
+                    مرحباً، {loggedCustomer.fullName}
+                  </h1>
+                  <div className="text-xs text-slate-500 mt-1">
+                    الهوية: {loggedCustomer.nationalId || "—"} • الجوال:{" "}
+                    {loggedCustomer.phone}
+                  </div>
+                </div>
+              </div>
+              {activeSub && (
+                <div className="flex items-center gap-2 text-xs font-bold bg-teal-50 text-teal-800 px-3.5 py-2 rounded-xl">
+                  <Calendar className="w-4 h-4" />
+                  ينتهي اشتراكك في {activeSub.endDate}
+                </div>
+              )}
+            </div>
+
+            {portalAlert && (
+              <div
+                className={`px-4 py-3.5 rounded-2xl border flex items-center gap-3 text-sm font-bold ${
+                  portalAlert.type === "err"
+                    ? "bg-rose-50 border-rose-300 text-rose-800"
+                    : "bg-emerald-50 border-emerald-300 text-emerald-800"
+                }`}
+              >
+                {portalAlert.type === "err" ? (
+                  <AlertOctagon className="w-5 h-5 text-rose-600 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                )}
+                <span>{portalAlert.text}</span>
+              </div>
+            )}
+
+            {/* Active Subscription & Quotas */}
+            {activeSub ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+                  <div>
+                    <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                      <Utensils className="w-5 h-5 text-teal-600" />
+                      تفاصيل اشتراكك الحالي: {activeSub.packageName}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      البداية: {activeSub.startDate} • الانتهاء: {activeSub.endDate}
+                    </p>
+                  </div>
+                  <div className="text-sm font-extrabold text-teal-700 bg-teal-50 px-3.5 py-1.5 rounded-xl">
+                    المتبقي:{" "}
+                    {activeQuotas.reduce(
+                      (acc, q) => acc + Math.max(0, q.allowedCount - q.usedCount),
+                      0
+                    )}{" "}
+                    من {activeQuotas.reduce((acc, q) => acc + q.allowedCount, 0)} وجبة
+                  </div>
+                </div>
+
+                {/* Pending Requests Notice */}
+                {customerPendingRequests.length > 0 && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 space-y-1.5">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-amber-600" />
+                      طلبات وجبات بانتظار موافقة موظف المطعم ({customerPendingRequests.length}):
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {customerPendingRequests.map((req) => {
+                        const meal = db.meals.find((m) => m.id === req.mealId);
+                        return (
+                          <span
+                            key={req.id}
+                            className="bg-white border border-amber-200 px-2.5 py-1 rounded-lg font-semibold"
+                          >
+                            {meal?.name ?? "وجبة"} (قيد المراجعة)
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  {activeQuotas.map((q) => {
+                    const meal = db.meals.find((m) => m.id === q.mealId);
+                    const pendingForMeal = customerPendingRequests
+                      .filter((r) => r.mealId === q.mealId)
+                      .reduce((acc, r) => acc + r.quantity, 0);
+                    const remaining = Math.max(
+                      0,
+                      q.allowedCount - q.usedCount - pendingForMeal
+                    );
+                    const exhausted = remaining === 0;
+
+                    return (
+                      <div
+                        key={q.id}
+                        className={`rounded-xl border p-4 ${
+                          exhausted
+                            ? "bg-rose-50/50 border-rose-200"
+                            : "bg-slate-50 border-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            {meal?.imageUrl && (
+                              <img
+                                src={meal.imageUrl}
+                                alt={meal.name}
+                                className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                              />
+                            )}
+                            <div>
+                              <div className="font-bold text-slate-900">
+                                {meal?.name ?? "وجبة"}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                الوزن: {q.weightGrams} جم
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-xs font-bold px-2.5 py-1 rounded-lg shrink-0 ${
+                              exhausted
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-teal-100 text-teal-800"
+                            }`}
+                          >
+                            {exhausted ? "مكتمل" : `متبقي ${remaining}`}
+                          </span>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between text-xs text-slate-600">
+                          <span>
+                            المصروف: <strong>{q.usedCount}</strong> من{" "}
+                            <strong>{q.allowedCount}</strong>
+                            {pendingForMeal > 0 && (
+                              <span className="text-amber-700 mr-1">
+                                ({pendingForMeal} بانتظار الموافقة)
+                              </span>
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRequestMeal(q.mealId)}
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold ${
+                              exhausted
+                                ? "bg-rose-100 text-rose-700"
+                                : "bg-teal-600 hover:bg-teal-700 text-white"
+                            }`}
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            طلب صرف وجبة
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {activeSelections.length > 0 && (
+                  <div className="pt-4 border-t border-slate-100">
+                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5 mb-2">
+                      <History className="w-4 h-4 text-teal-600" />
+                      سجل الوجبات والحركات (المصروفة / المسترجعة / المستبدلة / المهداة)
+                    </h3>
+                    <div className="space-y-2">
+                      {activeSelections.map((sel) => {
+                        const meal = db.meals.find((m) => m.id === sel.mealId);
+                        const isRefund = sel.recordedBy.startsWith("استرجاع");
+                        const isSwap = sel.recordedBy.startsWith("استبدال");
+                        const isGift =
+                          sel.recordedBy.startsWith("إهداء") ||
+                          sel.recordedBy.startsWith("هدية");
+
+                        const badge = isRefund
+                          ? { label: "مسترجعة", cls: "bg-amber-100 text-amber-800" }
+                          : isSwap
+                          ? { label: "مستبدلة", cls: "bg-teal-100 text-teal-800" }
+                          : isGift
+                          ? { label: "مهداة", cls: "bg-purple-100 text-purple-800" }
+                          : { label: "مصروفة", cls: "bg-emerald-100 text-emerald-800" };
+
+                        return (
+                          <div
+                            key={sel.id}
+                            className="text-xs flex flex-wrap items-center justify-between gap-2 text-slate-600 bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl"
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-slate-900">
+                                  {meal?.name ?? "وجبة"} (×{sel.quantity})
+                                </span>
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badge.cls}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+                              {sel.notes && (
+                                <div className="text-[11px] text-slate-600">{sel.notes}</div>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 text-left">
+                              <div>{sel.recordedBy}</div>
+                              <div>{new Date(sel.selectedAt).toLocaleString("ar-SA")}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-900 font-semibold">
+                لا يوجد لديك اشتراك نشط حالياً. يمكنك اختيار إحدى الباقات أدناه لتجديد اشتراكك فوراً.
+              </div>
+            )}
+
+            {/* Gift Meal to Friend + Share Store Link */}
+            <div className="grid md:grid-cols-2 gap-4">
+              {activeSub && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!loggedCustomer) return;
+                    const chosenMealId =
+                      giftMealId ||
+                      activeQuotas.find((q) => q.allowedCount - q.usedCount > 0)?.mealId ||
+                      "";
+                    if (!chosenMealId) {
+                      setPortalAlert({ type: "err", text: "لا توجد وجبات متاحة للإهداء." });
+                      return;
+                    }
+                    const res = giftMealToFriend({
+                      senderCustomerId: loggedCustomer.id,
+                      senderSubscriptionId: activeSub.id,
+                      mealId: chosenMealId,
+                      friendIdentifier,
+                    });
+                    if (!res.ok) {
+                      setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال الإهداء." });
+                    } else {
+                      setFriendIdentifier("");
+                      setPortalAlert({
+                        type: "ok",
+                        text: "تم إهداء الوجبة لصديقك المشترك وإضافتها لاشتراكه بنجاح!",
+                      });
+                    }
+                  }}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+                >
+                  <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+                    <Gift className="w-5 h-5 text-teal-600" />
+                    إهداء وجبة لصديق مشترك
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    اختر وجبة من رصيدك المتبقي وأهدِها لأي مشترك آخر في رجيم وأكثر عبر رقم جواله
+                    أو هويته.
+                  </p>
+                  <select
+                    value={giftMealId}
+                    onChange={(e) => setGiftMealId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
+                  >
+                    <option value="">— اختر الوجبة للإهداء —</option>
+                    {activeQuotas
+                      .filter((q) => q.allowedCount - q.usedCount > 0)
+                      .map((q) => {
+                        const meal = db.meals.find((m) => m.id === q.mealId);
+                        return (
+                          <option key={q.mealId} value={q.mealId}>
+                            {meal?.name ?? "وجبة"} (متبقي {q.allowedCount - q.usedCount})
+                          </option>
+                        );
+                      })}
+                  </select>
+                  <input
+                    type="text"
+                    value={friendIdentifier}
+                    onChange={(e) => setFriendIdentifier(e.target.value)}
+                    placeholder="رقم جوال الصديق أو رقم هويته..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Gift className="w-3.5 h-3.5" />
+                    إهداء الوجبة الآن
+                  </button>
+                </form>
+              )}
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between space-y-3">
+                <div>
+                  <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+                    <Share2 className="w-5 h-5 text-green-600" />
+                    شارك رابط المتجر مع أصدقائك
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                    ادعُ أصدقاءك للاشتراك في وجبات مطعم رجيم وأكثر الصحية عبر إرسال رابط البوابة
+                    مباشرة في الواتساب.
+                  </p>
+                </div>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `أنصحك بتجربة اشتراكات مطعم رجيم وأكثر للوجبات الصحية! يمكنك استعراض الباقات والاشتراك عبر الرابط: ${
+                      typeof window !== "undefined" ? window.location.origin + "/portal" : ""
+                    }`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  إرسال رابط المتجر لصديق عبر واتساب
+                </a>
+              </div>
+            </div>
+
+            {/* Renew Subscription Section */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                  <RefreshCw className="w-5 h-5 text-teal-600" />
+                  تجديد الاشتراك واختيار الباقة المناسبة
+                </h2>
+
+                {restaurantWa && (
+                  <a
+                    href={`https://wa.me/${restaurantWa}?text=${encodeURIComponent(
+                      `مرحباً مطعم رجيم وأكثر، أنا العميل ${loggedCustomer.fullName} (جوال: ${loggedCustomer.phone}) وأرغب بالاستفسار عن تجديد اشتراكي.`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    تواصل للتجديد عبر واتساب
+                  </a>
+                )}
+              </div>
+
+              {activeSub && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs font-bold text-amber-900 flex items-center gap-2">
+                  <AlertOctagon className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    لديك اشتراك فعال حالياً ينتهي في {activeSub.endDate} — لا يمكن تفعيل
+                    اشتراك جديد قبل انتهاء الاشتراك الحالي.
+                  </span>
+                </div>
+              )}
+
+              {customerPendingRenewals.length > 0 && (
+                <div className="bg-teal-50 border border-teal-200 rounded-xl p-3.5 text-xs font-bold text-teal-900 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-teal-600 shrink-0" />
+                  <span>
+                    طلب التجديد الخاص بك ({customerPendingRenewals[0].packageName}) بانتظار تأكيد
+                    السداد وموافقة الموظف.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid md:grid-cols-3 gap-4">
+                {db.packages
+                  .filter((p) => p.isActive)
+                  .map((pkg) => (
+                    <div
+                      key={pkg.id}
+                      className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between bg-slate-50/50"
+                    >
+                      <div>
+                        {pkg.imageUrl && (
+                          <img
+                            src={pkg.imageUrl}
+                            alt={pkg.name}
+                            className="w-full h-32 object-cover rounded-xl mb-3 border border-slate-200"
+                          />
+                        )}
+                        <div className="font-extrabold text-slate-900">{pkg.name}</div>
+                        <div className="text-xs text-slate-500 mt-1">{pkg.description}</div>
+                        <div className="mt-3 text-lg font-extrabold text-teal-700">
+                          {pkg.price} ر.س
+                        </div>
+                        <div className="text-xs text-slate-600 mt-1">
+                          {pkg.totalMeals} وجبة • {pkg.durationDays} يوم
+                        </div>
+                      </div>
+
+                      <div className="mt-4 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRenewPackage(pkg.id)}
+                          className={`w-full py-2 rounded-xl text-xs font-bold ${
+                            activeSub
+                              ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                              : "bg-teal-600 hover:bg-teal-700 text-white"
+                          }`}
+                        >
+                          {activeSub
+                            ? "لا يمكن التجديد لوجود اشتراك فعال"
+                            : customerPendingRenewals.length > 0
+                            ? "يوجد طلب تجديد قيد المراجعة"
+                            : "طلب تجديد الاشتراك (بانتظار تأكيد السداد)"}
+                        </button>
+
+                        {restaurantWa && (
+                          <a
+                            href={`https://wa.me/${restaurantWa}?text=${encodeURIComponent(
+                              `مرحباً مطعم رجيم وأكثر، أنا العميل ${loggedCustomer.fullName} (جوال: ${loggedCustomer.phone}) وأرغب بتجديد اشتراكي على باقة: ${pkg.name} (${pkg.price} ر.س).`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full py-2 rounded-xl border border-green-200 bg-green-50 hover:bg-green-100 text-green-800 text-xs font-bold flex items-center justify-center gap-1.5"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            طلب الباقة عبر واتساب
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            {/* Customer Tax Invoices & Receipt Vouchers */}
+            {(customerInvoices.length > 0 || customerVouchers.length > 0) && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-teal-600" />
+                  فواتيري الضريبية وسندات القبض
+                </h2>
+
+                {customerInvoices.length > 0 && (
+                  <div className="divide-y divide-slate-100">
+                    {customerInvoices.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            فاتورة ضريبية #{inv.invoiceNumber} — {inv.packageName}
+                          </div>
+                          <div className="text-slate-500 mt-0.5">
+                            الإجمالي: <strong>{inv.totalAmount} ر.س</strong> • المدفوع:{" "}
+                            <strong className="text-emerald-700">{inv.paidAmount} ر.س</strong>
+                            {inv.remainingAmount > 0 && (
+                              <span className="text-rose-700 mr-1">
+                                (متبقي {inv.remainingAmount} ر.س)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setViewInvoice(inv)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          عرض / طباعة الفاتورة + QR
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {customerVouchers.length > 0 && (
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap gap-2">
+                    {customerVouchers.map((rv) => (
+                      <button
+                        key={rv.id}
+                        type="button"
+                        onClick={() => setViewVoucher(rv)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-teal-600" />
+                        سند قبض #{rv.voucherNumber} ({rv.amount} ر.س)
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Customer Messaging, Complaints & Satisfaction Rating */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+              <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-teal-600" />
+                المراسلة والشكاوى والاقتراحات
+              </h2>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!loggedCustomer) return;
+                  const res = submitComplaint({
+                    customerId: loggedCustomer.id,
+                    type: cmpType,
+                    subject: cmpSubject,
+                    message: cmpMessage,
+                  });
+                  if (!res.ok) {
+                    setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال الرسالة." });
+                  } else {
+                    setCmpSubject("");
+                    setCmpMessage("");
+                    setPortalAlert({
+                      type: "ok",
+                      text: "تم إرسال رسالتك إلى إدارة المطعم بنجاح وسيتم الرد عليك قريباً.",
+                    });
+                  }
+                }}
+                className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3"
+              >
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      نوع الرسالة
+                    </label>
+                    <select
+                      value={cmpType}
+                      onChange={(e) => setCmpType(e.target.value as ComplaintType)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
+                    >
+                      <option value="complaint">شكوى</option>
+                      <option value="suggestion">اقتراح</option>
+                      <option value="inquiry">استفسار</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      عنوان الموضوع
+                    </label>
+                    <input
+                      type="text"
+                      value={cmpSubject}
+                      onChange={(e) => setCmpSubject(e.target.value)}
+                      placeholder="مثال: تأخر توصيل الوجبة أو اقتراح صنف جديد..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <textarea
+                    rows={2}
+                    value={cmpMessage}
+                    onChange={(e) => setCmpMessage(e.target.value)}
+                    placeholder="اكتب تفاصيل الشكوى أو الاقتراح هنا..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    إرسال لإدارة المطعم
+                  </button>
+                </div>
+              </form>
+
+              {customerComplaints.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold text-slate-700">
+                    رسائلك السابقة وردود الإدارة ({customerComplaints.length})
+                  </h3>
+                  {customerComplaints.map((cmp) => {
+                    const rDraft = ratingDrafts[cmp.id] ?? { rating: 5, comment: "" };
+                    return (
+                      <div
+                        key={cmp.id}
+                        className="rounded-xl border border-slate-200 p-4 space-y-2.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-extrabold text-slate-900">{cmp.subject}</div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] ${
+                              cmp.status === "resolved"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : cmp.status === "in_progress"
+                                ? "bg-blue-100 text-blue-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {cmp.status === "resolved"
+                              ? "تم الحل"
+                              : cmp.status === "in_progress"
+                              ? "قيد المعالجة"
+                              : "جديدة"}
+                          </span>
+                        </div>
+                        <p className="text-slate-600">{cmp.message}</p>
+
+                        {cmp.staffReply && (
+                          <div className="bg-teal-50 border border-teal-100 rounded-lg p-3 text-teal-950">
+                            <div className="font-bold mb-0.5">
+                              رد الإدارة ({cmp.repliedBy}):
+                            </div>
+                            <div>{cmp.staffReply}</div>
+                          </div>
+                        )}
+
+                        {cmp.status === "resolved" && !cmp.satisfactionRating && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+                            <div className="font-bold text-amber-950">
+                              ما مدى رضاك عن حل المشكلة؟
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onClick={() =>
+                                    setRatingDrafts((prev) => ({
+                                      ...prev,
+                                      [cmp.id]: { ...rDraft, rating: star },
+                                    }))
+                                  }
+                                  className="p-1"
+                                >
+                                  <Star
+                                    className={`w-5 h-5 ${
+                                      star <= rDraft.rating
+                                        ? "fill-amber-400 text-amber-500"
+                                        : "text-slate-300"
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                              <span className="font-bold text-slate-700 mr-1">
+                                ({rDraft.rating} / 5)
+                              </span>
+                            </div>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                value={rDraft.comment}
+                                onChange={(e) =>
+                                  setRatingDrafts((prev) => ({
+                                    ...prev,
+                                    [cmp.id]: { ...rDraft, comment: e.target.value },
+                                  }))
+                                }
+                                placeholder="ملاحظة إضافية حول الرضا (اختياري)..."
+                                className="flex-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = rateComplaintSolution(cmp.id, rDraft);
+                                  if (res.ok) {
+                                    setPortalAlert({
+                                      type: "ok",
+                                      text: "شكراً لك! تم إرسال تقييمك لإدارة المطعم.",
+                                    });
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                              >
+                                إرسال التقييم
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {cmp.satisfactionRating && (
+                          <div className="text-emerald-700 font-bold flex items-center gap-1.5">
+                            <span>تقييمك للحل: {cmp.satisfactionRating} / 5</span>
+                            {cmp.satisfactionComment && (
+                              <span className="text-slate-500 font-normal">
+                                — «{cmp.satisfactionComment}»
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {paymentTarget && (
+        <PortalPaymentModal
+          title={paymentTarget.pkg.name}
+          amountSar={paymentTarget.pkg.price}
+          customerName={
+            paymentTarget.mode === "register"
+              ? regForm.fullName
+              : loggedCustomer?.fullName ?? "عميل"
+          }
+          customerPhone={
+            paymentTarget.mode === "register"
+              ? regForm.phone
+              : loggedCustomer?.phone ?? ""
+          }
+          gatewaySettings={db.paymentGateway}
+          onCancel={() => setPaymentTarget(null)}
+          onSuccess={(payRes) => {
+            if (paymentTarget.mode === "register") {
+              const res = submitCustomerRegistration({
+                fullName: regForm.fullName,
+                nationalId: regForm.nationalId,
+                phone: regForm.phone,
+                notes: regForm.notes,
+                packageId: paymentTarget.pkg.id,
+                onlinePaymentRef: payRes.transactionRef,
+                onlinePaymentMethod: payRes.methodLabel,
+                onlinePaidAmount: payRes.paidAmount,
+              });
+              setPaymentTarget(null);
+              if (!res.ok) {
+                setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
+              } else {
+                setRegisterSuccess(
+                  `تم الدفع بنجاح (مرجع: ${payRes.transactionRef}) وإرسال طلب التسجيل. سيتم تفعيل اشتراكك فور الموافقة النهائية من إدارة المطعم.`
+                );
+                setRegForm({ ...regForm, fullName: "", nationalId: "", phone: "", notes: "" });
+              }
+            } else if (loggedCustomer) {
+              const res = requestSubscriptionRenewal(
+                loggedCustomer.id,
+                paymentTarget.pkg.id,
+                {
+                  ref: payRes.transactionRef,
+                  method: payRes.methodLabel,
+                  paidAmount: payRes.paidAmount,
+                }
+              );
+              setPaymentTarget(null);
+              if (!res.ok) {
+                setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب التجديد." });
+              } else {
+                setPortalAlert({
+                  type: "ok",
+                  text: `تم الدفع بنجاح (مرجع: ${payRes.transactionRef}) وإرسال طلب التجديد للموافقة النهائية من المطعم.`,
+                });
+              }
+            }
+          }}
+        />
+      )}
+
+      {viewInvoice && (
+        <TaxInvoiceModal
+          invoice={viewInvoice}
+          businessAddress={db.businessProfile.address}
+          onClose={() => setViewInvoice(null)}
+          hideWhatsApp={true}
+        />
+      )}
+
+      {viewVoucher && (
+        <ReceiptVoucherModal
+          voucher={viewVoucher}
+          sellerName={db.businessProfile.sellerName}
+          onClose={() => setViewVoucher(null)}
+        />
+      )}
+    </div>
+  );
+}

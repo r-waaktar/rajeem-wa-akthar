@@ -1,0 +1,245 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Search,
+  PlusCircle,
+  User,
+  Phone,
+  CreditCard,
+  ChevronLeft,
+  CheckCircle2,
+  Clock,
+  Utensils,
+} from "lucide-react";
+import { AdminShell } from "@/components/AdminShell";
+import { useStore } from "@/lib/store";
+
+export default function AdminDashboardPage() {
+  const { db, hydrated, permissions } = useStore();
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
+
+  const customerSummaries = useMemo(() => {
+    const q = query.trim().toLowerCase();
+
+    return db.customers
+      .map((customer) => {
+        const customerSubs = db.subscriptions.filter((s) => s.customerId === customer.id);
+        const activeSub = customerSubs.find((s) => s.status === "active");
+        const latestSub = activeSub ?? customerSubs[0];
+
+        const subQuotas = latestSub
+          ? db.quotas.filter((qt) => qt.subscriptionId === latestSub.id)
+          : [];
+        const totalAllowed = subQuotas.reduce((acc, qt) => acc + qt.allowedCount, 0);
+        const totalUsed = subQuotas.reduce((acc, qt) => acc + qt.usedCount, 0);
+        const remaining = Math.max(0, totalAllowed - totalUsed);
+
+        return {
+          customer,
+          activeSub,
+          latestSub,
+          totalSubsCount: customerSubs.length,
+          totalAllowed,
+          totalUsed,
+          remaining,
+          subQuotas,
+        };
+      })
+      .filter(({ customer, activeSub }) => {
+        if (statusFilter === "active" && !activeSub) return false;
+        if (statusFilter === "expired" && activeSub) return false;
+        if (!q) return true;
+        return (
+          customer.fullName.toLowerCase().includes(q) ||
+          customer.nationalId.toLowerCase().includes(q) ||
+          customer.phone.toLowerCase().includes(q)
+        );
+      });
+  }, [db.customers, db.subscriptions, db.quotas, query, statusFilter]);
+
+  const activeSubsCount = db.subscriptions.filter((s) => s.status === "active").length;
+  const totalSelectionsCount = db.selections.reduce((acc, s) => acc + s.quantity, 0);
+
+  if (!hydrated) {
+    return (
+      <AdminShell title="إدارة المشتركين">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500">
+          جاري تحميل البيانات...
+        </div>
+      </AdminShell>
+    );
+  }
+
+  return (
+    <AdminShell
+      title="لوحة إدارة المشتركين"
+      subtitle="ابحث برقم الهوية أو الجوال أو الاسم، وتابع تفاصيل الاشتراكات والوجبات المتبقية"
+      action={
+        permissions.createSubscription ? (
+          <Link
+            href="/admin/subscriptions/new"
+            className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-colors"
+          >
+            <PlusCircle className="w-4 h-4" />
+            إنشاء اشتراك جديد
+          </Link>
+        ) : undefined
+      }
+    >
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold">إجمالي المشتركين</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">{db.customers.length}</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold">الاشتراكات النشطة</div>
+          <div className="text-2xl font-extrabold text-emerald-600 mt-1">{activeSubsCount}</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold">الوجبات المسجلة</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">{totalSelectionsCount}</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold">أصناف الوجبات النشطة</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">
+            {db.meals.filter((m) => m.isActive).length}
+          </div>
+        </div>
+      </div>
+
+      {/* Search & Filters */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="ابحث باسم المشترك أو رقم الهوية الوطنية أو رقم الجوال..."
+            className="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
+          {[
+            { id: "all", label: "الكل" },
+            { id: "active", label: "نشط" },
+            { id: "expired", label: "منتهي" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id as "all" | "active" | "expired")}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                statusFilter === tab.id
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Subscribers List */}
+      {customerSummaries.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+          <User className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <div className="font-bold text-slate-700">لا توجد نتائج مطابقة</div>
+          <p className="text-sm text-slate-500 mt-1">
+            جرب البحث برقم هوية أو جوال مختلف، أو أنشئ اشتراكاً جديداً.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {customerSummaries.map(
+            ({ customer, activeSub, latestSub, totalAllowed, remaining, subQuotas }) => (
+              <Link
+                key={customer.id}
+                href={`/admin/customers/${customer.id}`}
+                className="group bg-white rounded-2xl border border-slate-200 p-5 hover:border-emerald-300 hover:shadow-sm transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="text-lg font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
+                      {customer.fullName}
+                    </h2>
+                    {activeSub ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        اشتراك نشط
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        <Clock className="w-3.5 h-3.5" />
+                        اشتراك منتهي
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CreditCard className="w-3.5 h-3.5 text-slate-400" />
+                      الهوية: <strong className="text-slate-700">{customer.nationalId || "—"}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-slate-400" />
+                      الجوال: <strong className="text-slate-700">{customer.phone || "—"}</strong>
+                    </span>
+                    {latestSub && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Utensils className="w-3.5 h-3.5 text-slate-400" />
+                        الباقة: <strong className="text-slate-700">{latestSub.packageName}</strong>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Quick Quota Pills */}
+                  {subQuotas.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {subQuotas.map((q) => {
+                        const meal = db.meals.find((m) => m.id === q.mealId);
+                        const rem = q.allowedCount - q.usedCount;
+                        const exhausted = rem <= 0;
+                        return (
+                          <span
+                            key={q.id}
+                            className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border ${
+                              exhausted
+                                ? "bg-rose-50 border-rose-200 text-rose-700"
+                                : "bg-slate-50 border-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {meal?.name ?? "وجبة"}: {rem}/{q.allowedCount} متبقي
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between md:justify-end gap-5 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100 shrink-0">
+                  <div className="text-right">
+                    <div className="text-xs text-slate-500">الوجبات المتبقية</div>
+                    <div className="text-xl font-extrabold text-emerald-700">
+                      {remaining}{" "}
+                      <span className="text-xs font-semibold text-slate-400">/ {totalAllowed}</span>
+                    </div>
+                  </div>
+                  <div className="w-9 h-9 rounded-xl bg-slate-100 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-slate-600 transition-colors">
+                    <ChevronLeft className="w-5 h-5" />
+                  </div>
+                </div>
+              </Link>
+            )
+          )}
+        </div>
+      )}
+    </AdminShell>
+  );
+}

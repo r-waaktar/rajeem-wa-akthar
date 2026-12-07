@@ -1,0 +1,639 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Wallet,
+  TrendingUp,
+  FileText,
+  Receipt,
+  Printer,
+  AlertTriangle,
+  CheckCircle2,
+  PlusCircle,
+  Settings,
+} from "lucide-react";
+import { AdminShell } from "@/components/AdminShell";
+import { ReceiptVoucherModal, TaxInvoiceModal } from "@/components/TaxInvoiceModal";
+import { PAYMENT_GATEWAY_LABELS } from "@/lib/payment-gateway";
+import { useStore } from "@/lib/store";
+import {
+  PAYMENT_METHOD_LABELS,
+  PaymentGatewayProvider,
+  PaymentMethod,
+  ReceiptVoucher,
+  TaxInvoice,
+} from "@/types/database";
+
+type ReportPeriod = "daily" | "monthly" | "yearly" | "all";
+
+export default function FinancePage() {
+  const {
+    db,
+    permissions,
+    recordSubscriptionPayment,
+    updateBusinessProfile,
+    updatePaymentGatewaySettings,
+  } = useStore();
+
+  const [period, setPeriod] = useState<ReportPeriod>("daily");
+  const [selectedDay, setSelectedDay] = useState("2026-12-07");
+  const [selectedMonth, setSelectedMonth] = useState("2026-12");
+  const [selectedYear, setSelectedYear] = useState("2026");
+
+  useEffect(() => {
+    const now = new Date();
+    const y = String(now.getFullYear());
+    const m = `${y}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const d = now.toISOString().slice(0, 10);
+    setSelectedDay(d);
+    setSelectedMonth(m);
+    setSelectedYear(y);
+  }, []);
+
+  const [activeInvoice, setActiveInvoice] = useState<TaxInvoice | null>(null);
+  const [activeVoucher, setActiveVoucher] = useState<ReceiptVoucher | null>(null);
+
+  // Collect partial payment modal state
+  const [paySubId, setPaySubId] = useState<string | null>(null);
+  const [payAmount, setPayAmount] = useState<number>(0);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>("mada");
+  const [payNotes, setPayNotes] = useState("");
+
+  // Business VAT settings & Payment Gateway settings
+  const [bizForm, setBizForm] = useState(db.businessProfile);
+  const [gwForm, setGwForm] = useState(db.paymentGateway);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
+  const matchesPeriod = (isoDate: string) => {
+    if (period === "all") return true;
+    const day = isoDate.slice(0, 10);
+    if (period === "daily") return day === selectedDay;
+    if (period === "monthly") return day.startsWith(selectedMonth);
+    if (period === "yearly") return day.startsWith(selectedYear);
+    return true;
+  };
+
+  const filteredInvoices = useMemo(
+    () => db.taxInvoices.filter((inv) => matchesPeriod(inv.issuedAt)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [db.taxInvoices, period, selectedDay, selectedMonth, selectedYear]
+  );
+
+  const filteredVouchers = useMemo(
+    () => db.receiptVouchers.filter((v) => matchesPeriod(v.issuedAt)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [db.receiptVouchers, period, selectedDay, selectedMonth, selectedYear]
+  );
+
+  const stats = useMemo(() => {
+    const totalSales = filteredInvoices.reduce((acc, i) => acc + i.totalAmount, 0);
+    const totalVat = filteredInvoices.reduce((acc, i) => acc + i.vatAmount, 0);
+    const collected = filteredVouchers.reduce((acc, v) => acc + v.amount, 0);
+    const remaining = filteredInvoices.reduce((acc, i) => acc + i.remainingAmount, 0);
+
+    const byMethod: Record<PaymentMethod, number> = { cash: 0, mada: 0, transfer: 0 };
+    for (const v of filteredVouchers) {
+      byMethod[v.paymentMethod] = (byMethod[v.paymentMethod] ?? 0) + v.amount;
+    }
+
+    return { totalSales, totalVat, collected, remaining, byMethod };
+  }, [filteredInvoices, filteredVouchers]);
+
+  if (!permissions.manageFinance) {
+    return (
+      <AdminShell title="المالية والفواتير الضريبية">
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 flex items-start gap-3 text-amber-900">
+          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-bold">صلاحية مقيدة</div>
+            <p className="text-sm mt-1">
+              الإدارة المالية والفواتير متاحة لـ <strong>مدير النظام</strong> أو{" "}
+              <strong>موظف الاشتراكات</strong> فقط.
+            </p>
+          </div>
+        </div>
+      </AdminShell>
+    );
+  }
+
+  const handleCollectPayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paySubId) return;
+    const res = recordSubscriptionPayment(paySubId, {
+      amount: Number(payAmount),
+      paymentMethod: payMethod,
+      notes: payNotes,
+    });
+    if (!res.ok) {
+      setFeedback({ type: "err", text: res.error ?? "تعذر تسجيل السداد." });
+      return;
+    }
+    setPaySubId(null);
+    setPayAmount(0);
+    setPayNotes("");
+    setFeedback({
+      type: "ok",
+      text: `تم تسجيل السداد وإصدار سند القبض #${res.data?.voucherNumber} بنجاح.`,
+    });
+  };
+
+  return (
+    <AdminShell
+      title="المالية والفواتير الضريبية والتقارير"
+      subtitle="متابعة المبيعات اليومية والشهرية والسنوية، تحصيل الدفعات الجزئية، الفواتير الضريبية (ZATCA QR)، وسندات القبض"
+      action={
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold px-4 py-2.5 rounded-xl print:hidden"
+        >
+          <Printer className="w-4 h-4" />
+          طباعة التقرير المالي
+        </button>
+      }
+    >
+      {feedback && (
+        <div
+          className={`mb-5 px-4 py-3 rounded-xl border text-sm font-bold flex items-center gap-2 ${
+            feedback.type === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Period Filter */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          {[
+            { id: "daily", label: "تقرير يومي" },
+            { id: "monthly", label: "تقرير شهري" },
+            { id: "yearly", label: "تقرير سنوي" },
+            { id: "all", label: "كل الفترات" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setPeriod(tab.id as ReportPeriod)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                period === tab.id
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          {period === "daily" && (
+            <input
+              type="date"
+              value={selectedDay}
+              onChange={(e) => setSelectedDay(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 font-bold"
+            />
+          )}
+          {period === "monthly" && (
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 font-bold"
+            />
+          )}
+          {period === "yearly" && (
+            <input
+              type="number"
+              min={2020}
+              max={2035}
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="w-28 px-3 py-2 rounded-xl border border-slate-200 font-bold text-center"
+            />
+          )}
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold flex items-center gap-1.5">
+            <TrendingUp className="w-4 h-4 text-emerald-600" />
+            إجمالي قيمة الاشتراكات
+          </div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">
+            {stats.totalSales.toFixed(2)} <span className="text-xs">ر.س</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold flex items-center gap-1.5">
+            <Wallet className="w-4 h-4 text-emerald-600" />
+            المبالغ المحصلة فعلياً
+          </div>
+          <div className="text-2xl font-extrabold text-emerald-700 mt-1">
+            {stats.collected.toFixed(2)} <span className="text-xs">ر.س</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold">المتبقي (الآجل / الجزئي)</div>
+          <div className="text-2xl font-extrabold text-rose-600 mt-1">
+            {stats.remaining.toFixed(2)} <span className="text-xs">ر.س</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500 font-semibold">ضريبة القيمة المضافة (15%)</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">
+            {stats.totalVat.toFixed(2)} <span className="text-xs">ر.س</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Payment Methods Breakdown */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 grid sm:grid-cols-3 gap-4 text-xs">
+        {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => (
+          <div
+            key={method}
+            className="bg-slate-50 rounded-xl p-3 flex items-center justify-between"
+          >
+            <span className="font-bold text-slate-700">
+              {PAYMENT_METHOD_LABELS[method]}
+            </span>
+            <strong className="text-sm text-slate-900">
+              {stats.byMethod[method].toFixed(2)} ر.س
+            </strong>
+          </div>
+        ))}
+      </div>
+
+      {/* Partial Payment Collection Modal/Card */}
+      {paySubId && (
+        <form
+          onSubmit={handleCollectPayment}
+          className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 mb-6 space-y-3"
+        >
+          <div className="font-extrabold text-emerald-950 text-sm">
+            تحصيل دفعة سداد وإصدار سند قبض
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                المبلغ المدفوع (ر.س)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="0.01"
+                value={payAmount}
+                onChange={(e) => setPayAmount(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                طريقة الدفع
+              </label>
+              <select
+                value={payMethod}
+                onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold"
+              >
+                <option value="cash">{PAYMENT_METHOD_LABELS.cash}</option>
+                <option value="mada">{PAYMENT_METHOD_LABELS.mada}</option>
+                <option value="transfer">{PAYMENT_METHOD_LABELS.transfer}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                ملاحظة السند
+              </label>
+              <input
+                type="text"
+                value={payNotes}
+                onChange={(e) => setPayNotes(e.target.value)}
+                placeholder="سداد المتبقي من الاشتراك..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+            >
+              تأكيد التحصيل وإصدار سند قبض
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaySubId(null)}
+              className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Tax Invoices Section */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
+          <FileText className="w-5 h-5 text-emerald-600" />
+          الفواتير الضريبية المبسطة ({filteredInvoices.length})
+        </h2>
+
+        {filteredInvoices.length === 0 ? (
+          <p className="text-sm text-slate-500">لا توجد فواتير في الفترة المحددة.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filteredInvoices.map((inv) => (
+              <div
+                key={inv.id}
+                className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-extrabold text-sm text-slate-900">
+                      #{inv.invoiceNumber} — {inv.customerName}
+                    </span>
+                    <span
+                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                        inv.paymentStatus === "paid"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : inv.paymentStatus === "partial"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-rose-100 text-rose-800"
+                      }`}
+                    >
+                      {inv.paymentStatus === "paid"
+                        ? "مسددة بالكامل"
+                        : inv.paymentStatus === "partial"
+                        ? `سداد جزئي (متبقي ${inv.remainingAmount} ر.س)`
+                        : "غير مسددة"}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1">
+                    {inv.packageName} • الإجمالي: <strong>{inv.totalAmount} ر.س</strong> •
+                    المدفوع: <strong className="text-emerald-700">{inv.paidAmount} ر.س</strong> •{" "}
+                    {new Date(inv.issuedAt).toLocaleDateString("ar-SA")}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  {inv.remainingAmount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaySubId(inv.subscriptionId);
+                        setPayAmount(inv.remainingAmount);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      تحصيل المتبقي
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveInvoice(inv)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    الفاتورة الضريبية + QR
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Receipt Vouchers Section */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
+          <Receipt className="w-5 h-5 text-emerald-600" />
+          سندات القبض ({filteredVouchers.length})
+        </h2>
+
+        {filteredVouchers.length === 0 ? (
+          <p className="text-sm text-slate-500">لا توجد سندات قبض في الفترة المحددة.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filteredVouchers.map((rv) => (
+              <div
+                key={rv.id}
+                className="py-3 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="font-bold text-sm text-slate-900">
+                    #{rv.voucherNumber} — {rv.customerName} (
+                    <span className="text-emerald-700">{rv.amount} ر.س</span>)
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    {PAYMENT_METHOD_LABELS[rv.paymentMethod]} • {rv.notes} •{" "}
+                    {new Date(rv.issuedAt).toLocaleString("ar-SA")}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveVoucher(rv)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold print:hidden"
+                >
+                  عرض / طباعة السند
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ZATCA Business Profile Settings */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 print:hidden">
+        <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
+          <Settings className="w-5 h-5 text-emerald-600" />
+          بيانات المنشأة للفاتورة الضريبية (ZATCA)
+        </h2>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              اسم المنشأة
+            </label>
+            <input
+              type="text"
+              value={bizForm.sellerName}
+              onChange={(e) => setBizForm((b) => ({ ...b, sellerName: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              الرقم الضريبي (15 رقم)
+            </label>
+            <input
+              type="text"
+              value={bizForm.vatNumber}
+              onChange={(e) => setBizForm((b) => ({ ...b, vatNumber: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">العنوان</label>
+            <input
+              type="text"
+              value={bizForm.address}
+              onChange={(e) => setBizForm((b) => ({ ...b, address: e.target.value }))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+        </div>
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              const res = updateBusinessProfile(bizForm);
+              if (!res.ok) setFeedback({ type: "err", text: res.error ?? "تعذر الحفظ" });
+              else setFeedback({ type: "ok", text: "تم حفظ البيانات الضريبية للمنشأة." });
+            }}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+          >
+            حفظ البيانات الضريبية
+          </button>
+        </div>
+      </div>
+
+      {/* Saudi Payment Gateway API Settings */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 mt-6 print:hidden space-y-4">
+        <div>
+          <h2 className="font-bold text-slate-900 flex items-center gap-2">
+            <Wallet className="w-5 h-5 text-emerald-600" />
+            إعدادات بوابة الدفع الإلكتروني السعودية (API)
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            اختر مزود الدفع المعتمد في السعودية وأدخل مفتاح الـ API عند تفعيل الوضع الحي (Live)؛
+            يعمل النظام حالياً بوضع التجربة (Sandbox) لحين إدخال المفاتيح.
+          </p>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              شركة الدفع المعتمدة
+            </label>
+            <select
+              value={gwForm.provider}
+              onChange={(e) =>
+                setGwForm((g) => ({
+                  ...g,
+                  provider: e.target.value as PaymentGatewayProvider,
+                }))
+              }
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
+            >
+              {(Object.keys(PAYMENT_GATEWAY_LABELS) as PaymentGatewayProvider[]).map((prov) => (
+                <option key={prov} value={prov}>
+                  {PAYMENT_GATEWAY_LABELS[prov]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              وضع التشغيل
+            </label>
+            <select
+              value={gwForm.mode}
+              onChange={(e) =>
+                setGwForm((g) => ({ ...g, mode: e.target.value as "sandbox" | "live" }))
+              }
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
+            >
+              <option value="sandbox">تجريبي (Sandbox)</option>
+              <option value="live">فعلي (Live API)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Publishable API Key
+            </label>
+            <input
+              type="text"
+              value={gwForm.publishableKey}
+              onChange={(e) =>
+                setGwForm((g) => ({ ...g, publishableKey: e.target.value }))
+              }
+              placeholder="pk_live_..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Merchant ID (اختياري)
+            </label>
+            <input
+              type="text"
+              value={gwForm.merchantId}
+              onChange={(e) =>
+                setGwForm((g) => ({ ...g, merchantId: e.target.value }))
+              }
+              placeholder="معرف التاجر..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={gwForm.isEnabled}
+              onChange={(e) => setGwForm((g) => ({ ...g, isEnabled: e.target.checked }))}
+              className="w-4 h-4 accent-emerald-600 rounded"
+            />
+            تفعيل الدفع الإلكتروني في بوابة العملاء
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              updatePaymentGatewaySettings(gwForm);
+              setFeedback({
+                type: "ok",
+                text: "تم حفظ إعدادات بوابة الدفع السعودية بنجاح.",
+              });
+            }}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+          >
+            حفظ إعدادات بوابة الدفع
+          </button>
+        </div>
+      </div>
+
+      {activeInvoice && (
+        <TaxInvoiceModal
+          invoice={activeInvoice}
+          businessAddress={db.businessProfile.address}
+          onClose={() => setActiveInvoice(null)}
+        />
+      )}
+
+      {activeVoucher && (
+        <ReceiptVoucherModal
+          voucher={activeVoucher}
+          sellerName={db.businessProfile.sellerName}
+          onClose={() => setActiveVoucher(null)}
+        />
+      )}
+    </AdminShell>
+  );
+}

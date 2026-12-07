@@ -1,0 +1,299 @@
+export type StaffRole = "admin" | "cashier" | "kitchen";
+
+export type SubscriptionStatus = "active" | "expired" | "paused";
+
+export type PaymentStatus = "paid" | "partial" | "unpaid";
+
+export type PaymentMethod = "cash" | "mada" | "transfer";
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "نقداً (كاش)",
+  mada: "بطاقة مدى / شبكة",
+  transfer: "تحويل بنكي",
+};
+
+export interface Category {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface Meal {
+  id: string;
+  categoryId: string;
+  name: string;
+  defaultWeightGrams: number;
+  description?: string;
+  imageUrl?: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface Customer {
+  id: string;
+  fullName: string;
+  nationalId: string;
+  phone: string;
+  notes?: string;
+  imageUrl?: string;
+  createdAt: string;
+}
+
+export interface SubscriptionQuota {
+  id: string;
+  subscriptionId: string;
+  mealId: string;
+  allowedCount: number;
+  usedCount: number;
+  weightGrams: number;
+}
+
+export interface Subscription {
+  id: string;
+  customerId: string;
+  packageName: string;
+  totalMeals: number;
+  durationDays: number;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  status: SubscriptionStatus;
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: PaymentStatus;
+  discountAmount?: number;
+  discountLabel?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface MealSelection {
+  id: string;
+  subscriptionId: string;
+  mealId: string;
+  quantity: number;
+  selectedAt: string;
+  recordedBy: string;
+  notes?: string;
+}
+
+export interface SubscriptionPackage {
+  id: string;
+  name: string;
+  durationDays: number;
+  totalMeals: number;
+  price: number;
+  description: string;
+  imageUrl?: string;
+  defaultQuotas: { mealId: string; allowedCount: number; weightGrams: number }[];
+  isActive: boolean;
+}
+
+export type MealRequestStatus = "pending" | "approved" | "rejected";
+
+export interface MealRequest {
+  id: string;
+  subscriptionId: string;
+  customerId: string;
+  mealId: string;
+  quantity: number;
+  status: MealRequestStatus;
+  requestedAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+export interface RenewalRequest {
+  id: string;
+  customerId: string;
+  packageId: string;
+  packageName: string;
+  price: number;
+  durationDays: number;
+  isNewCustomer?: boolean;
+  newCustomerData?: {
+    fullName: string;
+    nationalId: string;
+    phone: string;
+    notes?: string;
+  };
+  onlinePaymentRef?: string;
+  onlinePaymentMethod?: string;
+  onlinePaidAmount?: number;
+  status: "pending" | "approved" | "rejected";
+  requestedAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+export type ComplaintType = "complaint" | "suggestion" | "inquiry";
+export type ComplaintStatus = "new" | "in_progress" | "resolved";
+
+export interface CustomerComplaint {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  type: ComplaintType;
+  subject: string;
+  message: string;
+  status: ComplaintStatus;
+  staffReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+  satisfactionRating?: number; // 1 to 5
+  satisfactionComment?: string;
+  ratedAt?: string;
+  createdAt: string;
+}
+
+export type PaymentGatewayProvider = "moyasar" | "hyperpay" | "tap" | "paytabs";
+
+export interface PaymentGatewaySettings {
+  provider: PaymentGatewayProvider;
+  mode: "sandbox" | "live";
+  publishableKey: string;
+  merchantId: string;
+  isEnabled: boolean;
+}
+
+export interface Promotion {
+  id: string;
+  title: string;
+  discountPercent: number;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  description?: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface TaxInvoice {
+  id: string;
+  invoiceNumber: string;
+  subscriptionId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  packageName: string;
+  subtotal: number;
+  vatAmount: number;
+  totalAmount: number;
+  discountAmount?: number;
+  discountLabel?: string;
+  paidAmount: number;
+  remainingAmount: number;
+  paymentStatus: PaymentStatus;
+  sellerName: string;
+  vatNumber: string;
+  zatcaQrBase64: string;
+  issuedAt: string;
+  issuedBy: string;
+}
+
+export interface ReceiptVoucher {
+  id: string;
+  voucherNumber: string;
+  invoiceId?: string;
+  subscriptionId: string;
+  customerId: string;
+  customerName: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  notes?: string;
+  issuedAt: string;
+  receivedBy: string;
+}
+
+export interface BusinessProfile {
+  sellerName: string;
+  vatNumber: string;
+  address: string;
+}
+
+export interface StaffUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: StaffRole;
+  pinCode: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface AppDatabase {
+  categories: Category[];
+  meals: Meal[];
+  customers: Customer[];
+  subscriptions: Subscription[];
+  quotas: SubscriptionQuota[];
+  selections: MealSelection[];
+  mealRequests: MealRequest[];
+  renewalRequests: RenewalRequest[];
+  complaints: CustomerComplaint[];
+  promotions: Promotion[];
+  taxInvoices: TaxInvoice[];
+  receiptVouchers: ReceiptVoucher[];
+  packages: SubscriptionPackage[];
+  staff: StaffUser[];
+  businessProfile: BusinessProfile;
+  paymentGateway: PaymentGatewaySettings;
+  restaurantWhatsapp: string;
+  lastUpdatedAt: string;
+}
+
+export const ROLE_LABELS: Record<StaffRole, string> = {
+  admin: "مدير النظام",
+  cashier: "موظف اشتراكات",
+  kitchen: "موظف مطبخ",
+};
+
+export const ROLE_PERMISSIONS: Record<
+  StaffRole,
+  {
+    manageCatalog: boolean;
+    managePackages: boolean;
+    manageFinance: boolean;
+    managePromotions: boolean;
+    manageComplaints: boolean;
+    editCustomerAndSub: boolean;
+    createSubscription: boolean;
+    recordMeal: boolean;
+    manageStaff: boolean;
+  }
+> = {
+  admin: {
+    manageCatalog: true,
+    managePackages: true,
+    manageFinance: true,
+    managePromotions: true,
+    manageComplaints: true,
+    editCustomerAndSub: true,
+    createSubscription: true,
+    recordMeal: true,
+    manageStaff: true,
+  },
+  cashier: {
+    manageCatalog: false,
+    managePackages: true,
+    manageFinance: true,
+    managePromotions: false,
+    manageComplaints: true,
+    editCustomerAndSub: false,
+    createSubscription: true,
+    recordMeal: true,
+    manageStaff: false,
+  },
+  kitchen: {
+    manageCatalog: false,
+    managePackages: false,
+    manageFinance: false,
+    managePromotions: false,
+    manageComplaints: false,
+    editCustomerAndSub: false,
+    createSubscription: false,
+    recordMeal: true,
+    manageStaff: false,
+  },
+};
