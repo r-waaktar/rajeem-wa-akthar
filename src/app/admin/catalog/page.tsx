@@ -285,7 +285,7 @@ export default function CatalogManagementPage() {
                 <input
                   type="number"
                   min={0}
-                  step="0.5"
+                  step="any"
                   value={newMealPrice}
                   onChange={(e) => setNewMealPrice(Number(e.target.value))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
