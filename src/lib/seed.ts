@@ -153,7 +153,7 @@ export const INITIAL_SEED: AppDatabase = {
       name: "باقة التوازن (20 يوم)",
       durationDays: 20,
       totalMeals: 20,
-      price: 1150,
+      price: 1154.5,
       description: "تشكيلة متوازنة من المأكولات البحرية والدجاج المشوي",
       isActive: true,
       defaultQuotas: [
@@ -168,7 +168,7 @@ export const INITIAL_SEED: AppDatabase = {
       name: "باقة الرشاقة السريعة (14 يوم)",
       durationDays: 14,
       totalMeals: 14,
-      price: 790,
+      price: 792.2,
       description: "وجبات خفيفة من السلطات والساندوتشات والدجاج",
       isActive: true,
       defaultQuotas: [
@@ -182,7 +182,7 @@ export const INITIAL_SEED: AppDatabase = {
       name: "باقة الرياضيين (28 يوم)",
       durationDays: 28,
       totalMeals: 28,
-      price: 1590,
+      price: 1595.75,
       description: "حصص عالية البروتين من السالمون والستيك والدجاج",
       isActive: true,
       defaultQuotas: [

@@ -15,6 +15,26 @@ import { ImageUploadField } from "@/components/ImageUploadField";
 import { useStore } from "@/lib/store";
 import { SubscriptionPackage } from "@/types/database";
 
+function normalizeDecimalInput(raw: string): string {
+  const arabicDigits = "٠١٢٣٤٥٦٧٨٩";
+  let out = "";
+  for (const ch of raw) {
+    const idx = arabicDigits.indexOf(ch);
+    if (idx >= 0) out += String(idx);
+    else if (ch === "٫" || ch === ",") out += ".";
+    else out += ch;
+  }
+  return out;
+}
+
+function parsePriceValue(raw: string): number {
+  const normalized = normalizeDecimalInput(raw).trim();
+  if (!normalized) return NaN;
+  const num = Number(normalized);
+  if (!Number.isFinite(num) || num < 0) return NaN;
+  return Math.round(num * 100) / 100;
+}
+
 export default function PackagesManagementPage() {
   const {
     db,
@@ -28,7 +48,7 @@ export default function PackagesManagementPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [durationDays, setDurationDays] = useState(20);
-  const [price, setPrice] = useState(990);
+  const [priceText, setPriceText] = useState("990");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [quotaMap, setQuotaMap] = useState<
@@ -67,7 +87,7 @@ export default function PackagesManagementPage() {
     setEditingId(null);
     setName("");
     setDurationDays(20);
-    setPrice(990);
+    setPriceText("990");
     setDescription("");
     setImageUrl("");
     setQuotaMap({});
@@ -77,7 +97,7 @@ export default function PackagesManagementPage() {
     setEditingId(pkg.id);
     setName(pkg.name);
     setDurationDays(pkg.durationDays);
-    setPrice(pkg.price);
+    setPriceText(String(pkg.price));
     setDescription(pkg.description);
     setImageUrl(pkg.imageUrl ?? "");
     const map: Record<string, { enabled: boolean; allowedCount: number; weightGrams: number }> = {};
@@ -111,6 +131,12 @@ export default function PackagesManagementPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedPrice = parsePriceValue(priceText);
+    if (Number.isNaN(parsedPrice)) {
+      setFeedback({ type: "err", text: "يرجى إدخال سعر صحيح (مثال: 439.20 أو 792.20)." });
+      return;
+    }
+
     const defaultQuotas = Object.entries(quotaMap)
       .filter(([, q]) => q.enabled && q.allowedCount > 0)
       .map(([mealId, q]) => ({
@@ -122,7 +148,7 @@ export default function PackagesManagementPage() {
     const payload = {
       name,
       durationDays: Number(durationDays),
-      price: Number(price),
+      price: parsedPrice,
       description,
       imageUrl,
       defaultQuotas,
@@ -214,12 +240,13 @@ export default function PackagesManagementPage() {
                 السعر (ر.س) *
               </label>
               <input
-                type="number"
-                min={0}
-                step="any"
-                value={price}
-                onChange={(e) => setPrice(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                type="text"
+                inputMode="decimal"
+                dir="ltr"
+                value={priceText}
+                onChange={(e) => setPriceText(normalizeDecimalInput(e.target.value))}
+                placeholder="مثال: 792.20"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-right focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
