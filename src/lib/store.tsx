@@ -9,6 +9,7 @@ import {
   ComplaintType,
   Customer,
   CustomerComplaint,
+  DirectSale,
   Meal,
   MealRequest,
   MealSelection,
@@ -88,8 +89,8 @@ interface StoreContextValue {
   deleteCategory: (id: string) => ActionResult;
 
   // Meals
-  addMeal: (input: { categoryId: string; name: string; defaultWeightGrams: number; description?: string; imageUrl?: string }) => ActionResult<Meal>;
-  updateMeal: (id: string, updates: Partial<Pick<Meal, "categoryId" | "name" | "defaultWeightGrams" | "description" | "imageUrl" | "isActive">>) => ActionResult;
+  addMeal: (input: { categoryId: string; name: string; defaultWeightGrams: number; directPrice: number; description?: string; imageUrl?: string }) => ActionResult<Meal>;
+  updateMeal: (id: string, updates: Partial<Pick<Meal, "categoryId" | "name" | "defaultWeightGrams" | "directPrice" | "description" | "imageUrl" | "isActive">>) => ActionResult;
   deleteMeal: (id: string) => ActionResult;
 
   // Customers & Subscriptions Edit (Admin)
@@ -165,6 +166,14 @@ interface StoreContextValue {
   ) => ActionResult;
   updatePaymentGatewaySettings: (settings: PaymentGatewaySettings) => ActionResult;
   updateThemeSettings: (theme: ThemeSettings) => ActionResult;
+  createDirectSale: (input: {
+    saleKind: "walk_in" | "staff_free";
+    customerName?: string;
+    customerPhone?: string;
+    staffName?: string;
+    paymentMethod: PaymentMethod;
+    items: { mealId: string; quantity: number }[];
+  }) => ActionResult<{ sale: DirectSale; invoice: TaxInvoice }>;
   recordSubscriptionPayment: (
     subscriptionId: string,
     payment: { amount: number; paymentMethod: PaymentMethod; notes?: string }
@@ -236,6 +245,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             mealRequests: parsed.mealRequests ?? [],
             renewalRequests: parsed.renewalRequests ?? [],
             complaints: parsed.complaints ?? [],
+            directSales: parsed.directSales ?? [],
+            meals: (parsed.meals ?? INITIAL_SEED.meals).map((m) => {
+              const seedMeal = INITIAL_SEED.meals.find((sm) => sm.id === m.id);
+              return {
+                ...m,
+                directPrice: m.directPrice ?? seedMeal?.directPrice ?? 35,
+              };
+            }),
             promotions: parsed.promotions ?? INITIAL_SEED.promotions,
             taxInvoices: parsed.taxInvoices ?? INITIAL_SEED.taxInvoices,
             receiptVouchers: parsed.receiptVouchers ?? INITIAL_SEED.receiptVouchers,
@@ -437,17 +454,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // --- Meals ---
   const addMeal = useCallback(
-    (input: { categoryId: string; name: string; defaultWeightGrams: number; description?: string; imageUrl?: string }): ActionResult<Meal> => {
+    (input: { categoryId: string; name: string; defaultWeightGrams: number; directPrice: number; description?: string; imageUrl?: string }): ActionResult<Meal> => {
       const name = input.name.trim();
       if (!name) return { ok: false, error: "يرجى إدخال اسم الوجبة." };
       if (!input.categoryId) return { ok: false, error: "يرجى اختيار التصنيف." };
       if (input.defaultWeightGrams <= 0) return { ok: false, error: "يجب أن يكون الوزن بالجرام أكبر من صفر." };
+      if (input.directPrice < 0) return { ok: false, error: "سعر البيع المباشر لا يمكن أن يكون سالباً." };
 
       const newMeal: Meal = {
         id: makeId("meal"),
         categoryId: input.categoryId,
         name,
         defaultWeightGrams: input.defaultWeightGrams,
+        directPrice: input.directPrice,
         description: input.description?.trim(),
         imageUrl: input.imageUrl?.trim() || undefined,
         isActive: true,
@@ -462,7 +481,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const updateMeal = useCallback(
     (
       id: string,
-      updates: Partial<Pick<Meal, "categoryId" | "name" | "defaultWeightGrams" | "description" | "imageUrl" | "isActive">>
+      updates: Partial<Pick<Meal, "categoryId" | "name" | "defaultWeightGrams" | "directPrice" | "description" | "imageUrl" | "isActive">>
     ): ActionResult => {
       commitDb((prev) => ({
         ...prev,
@@ -1790,6 +1809,126 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [commitDb]
   );
 
+  const createDirectSale = useCallback(
+    (input: {
+      saleKind: "walk_in" | "staff_free";
+      customerName?: string;
+      customerPhone?: string;
+      staffName?: string;
+      paymentMethod: PaymentMethod;
+      items: { mealId: string; quantity: number }[];
+    }): ActionResult<{ sale: DirectSale; invoice: TaxInvoice }> => {
+      const validItems = input.items.filter((i) => i.quantity > 0);
+      if (validItems.length === 0) {
+        return { ok: false, error: "يرجى اختيار وجبة واحدة على الأقل." };
+      }
+
+      const detailedItems = validItems.map((it) => {
+        const meal = db.meals.find((m) => m.id === it.mealId);
+        const unitPrice = input.saleKind === "staff_free" ? 0 : meal?.directPrice ?? 0;
+        return {
+          mealId: it.mealId,
+          mealName: meal?.name ?? "وجبة",
+          quantity: it.quantity,
+          unitPrice,
+        };
+      });
+
+      const totalAmount =
+        input.saleKind === "staff_free"
+          ? 0
+          : Number(
+              detailedItems
+                .reduce((acc, it) => acc + it.unitPrice * it.quantity, 0)
+                .toFixed(2)
+            );
+
+      const nowIso = new Date().toISOString();
+      const vat = calculateVatBreakdown(totalAmount);
+      const saleId = makeId("sale");
+      const displayCustomer =
+        input.saleKind === "staff_free"
+          ? `وجبة موظف مجانية (${input.staffName?.trim() || activeStaff.fullName})`
+          : input.customerName?.trim() || "زبون مباشر";
+
+      const invoice: TaxInvoice = {
+        id: makeId("inv"),
+        invoiceNumber: `INV-${1001 + db.taxInvoices.length}`,
+        saleType: input.saleKind === "staff_free" ? "staff_free" : "direct",
+        subscriptionId: saleId,
+        customerId: saleId,
+        customerName: displayCustomer,
+        customerPhone: input.customerPhone?.trim() || "",
+        packageName:
+          input.saleKind === "staff_free"
+            ? "صرف وجبة مجانية للموظفين"
+            : `مبيعات مباشرة (${detailedItems.map((i) => `${i.mealName} ×${i.quantity}`).join("، ")})`,
+        items: detailedItems,
+        subtotal: vat.subtotal,
+        vatAmount: vat.vatAmount,
+        totalAmount: vat.totalWithVat,
+        paidAmount: vat.totalWithVat,
+        remainingAmount: 0,
+        paymentStatus: "paid",
+        sellerName: db.businessProfile.sellerName,
+        vatNumber: db.businessProfile.vatNumber,
+        zatcaQrBase64: buildZatcaQrTlvBase64({
+          sellerName: db.businessProfile.sellerName,
+          vatNumber: db.businessProfile.vatNumber,
+          timestampIso: nowIso,
+          totalWithVat: vat.totalWithVat,
+          vatAmount: vat.vatAmount,
+        }),
+        issuedAt: nowIso,
+        issuedBy: activeStaff.fullName,
+      };
+
+      const sale: DirectSale = {
+        id: saleId,
+        invoiceId: invoice.id,
+        saleKind: input.saleKind,
+        customerName: displayCustomer,
+        customerPhone: input.customerPhone?.trim() || undefined,
+        staffName:
+          input.saleKind === "staff_free"
+            ? input.staffName?.trim() || activeStaff.fullName
+            : undefined,
+        items: detailedItems,
+        totalAmount,
+        paymentMethod: input.paymentMethod,
+        createdBy: activeStaff.fullName,
+        createdAt: nowIso,
+      };
+
+      const voucher: ReceiptVoucher | null =
+        totalAmount > 0
+          ? {
+              id: makeId("rv"),
+              voucherNumber: `RV-${1001 + db.receiptVouchers.length}`,
+              invoiceId: invoice.id,
+              subscriptionId: saleId,
+              customerId: saleId,
+              customerName: displayCustomer,
+              amount: totalAmount,
+              paymentMethod: input.paymentMethod,
+              notes: `مبيعات مباشرة — فاتورة #${invoice.invoiceNumber}`,
+              issuedAt: nowIso,
+              receivedBy: activeStaff.fullName,
+            }
+          : null;
+
+      commitDb((prev) => ({
+        ...prev,
+        directSales: [sale, ...prev.directSales],
+        taxInvoices: [invoice, ...prev.taxInvoices],
+        receiptVouchers: voucher ? [voucher, ...prev.receiptVouchers] : prev.receiptVouchers,
+      }));
+
+      return { ok: true, data: { sale, invoice } };
+    },
+    [db.meals, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff.fullName, commitDb]
+  );
+
   const resetDemoData = useCallback(() => {
     commitDb(() => INITIAL_SEED);
   }, [commitDb]);
@@ -1830,6 +1969,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     rateComplaintSolution,
     updatePaymentGatewaySettings,
     updateThemeSettings,
+    createDirectSale,
     recordSubscriptionPayment,
     updateBusinessProfile,
     recordMealSelection,

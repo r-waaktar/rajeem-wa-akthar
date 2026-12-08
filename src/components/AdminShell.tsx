@@ -21,12 +21,14 @@ import {
   Tag,
   MessageSquare,
   Palette,
+  ShoppingBag,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "المشتركين والاشتراكات", icon: Users, exact: true },
+  { href: "/admin/pos", label: "البيع المباشر (الكاشير)", icon: ShoppingBag, permissionKey: "recordMeal" as const },
   { href: "/admin/subscriptions/new", label: "إنشاء اشتراك جديد", icon: PlusCircle, permissionKey: "createSubscription" as const },
   { href: "/admin/packages", label: "إدارة الباقات", icon: Package, permissionKey: "managePackages" as const },
   { href: "/admin/catalog", label: "إدارة الوجبات والتصنيفات", icon: UtensilsCrossed, permissionKey: "manageCatalog" as const },

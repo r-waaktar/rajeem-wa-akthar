@@ -36,6 +36,7 @@ export default function CatalogManagementPage() {
   );
   const [newMealName, setNewMealName] = useState("");
   const [newMealWeight, setNewMealWeight] = useState(200);
+  const [newMealPrice, setNewMealPrice] = useState(35);
   const [newMealDesc, setNewMealDesc] = useState("");
   const [newMealImage, setNewMealImage] = useState("");
 
@@ -43,6 +44,7 @@ export default function CatalogManagementPage() {
   const [editMealForm, setEditMealForm] = useState({
     name: "",
     weight: 200,
+    directPrice: 35,
     categoryId: "",
     description: "",
     imageUrl: "",
@@ -90,6 +92,7 @@ export default function CatalogManagementPage() {
       categoryId: catId,
       name: newMealName,
       defaultWeightGrams: Number(newMealWeight),
+      directPrice: Number(newMealPrice),
       description: newMealDesc,
       imageUrl: newMealImage,
     });
@@ -98,6 +101,7 @@ export default function CatalogManagementPage() {
     setNewMealDesc("");
     setNewMealImage("");
     setNewMealWeight(200);
+    setNewMealPrice(35);
     showMsg("ok", "تمت إضافة الوجبة بنجاح.");
   };
 
@@ -232,7 +236,7 @@ export default function CatalogManagementPage() {
               <h2>إضافة وجبة جديدة</h2>
             </div>
 
-            <div className="grid sm:grid-cols-3 gap-3">
+            <div className="grid sm:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   التصنيف
@@ -272,6 +276,19 @@ export default function CatalogManagementPage() {
                   value={newMealWeight}
                   onChange={(e) => setNewMealWeight(Number(e.target.value))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  سعر البيع المباشر (ر.س)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={newMealPrice}
+                  onChange={(e) => setNewMealPrice(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             </div>
@@ -348,7 +365,22 @@ export default function CatalogManagementPage() {
                                       weight: Number(e.target.value),
                                     }))
                                   }
-                                  className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm"
+                                  title="الوزن بالجرام"
+                                  className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.5"
+                                  value={editMealForm.directPrice}
+                                  onChange={(e) =>
+                                    setEditMealForm((f) => ({
+                                      ...f,
+                                      directPrice: Number(e.target.value),
+                                    }))
+                                  }
+                                  title="سعر البيع المباشر"
+                                  className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm font-bold"
                                 />
                                 <select
                                   value={editMealForm.categoryId}
@@ -379,6 +411,7 @@ export default function CatalogManagementPage() {
                                     updateMeal(meal.id, {
                                       name: editMealForm.name.trim() || meal.name,
                                       defaultWeightGrams: editMealForm.weight,
+                                      directPrice: editMealForm.directPrice,
                                       categoryId: editMealForm.categoryId,
                                       imageUrl: editMealForm.imageUrl || undefined,
                                     });
@@ -421,6 +454,9 @@ export default function CatalogManagementPage() {
                                       <span className="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold">
                                         {meal.defaultWeightGrams} جم
                                       </span>
+                                      <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold">
+                                        {meal.directPrice ?? 35} ر.س (بيع مباشر)
+                                      </span>
                                     </div>
                                     {meal.description && (
                                       <p className="text-xs text-slate-500 mt-0.5">
@@ -451,6 +487,7 @@ export default function CatalogManagementPage() {
                                       setEditMealForm({
                                         name: meal.name,
                                         weight: meal.defaultWeightGrams,
+                                        directPrice: meal.directPrice ?? 35,
                                         categoryId: meal.categoryId,
                                         description: meal.description ?? "",
                                         imageUrl: meal.imageUrl ?? "",

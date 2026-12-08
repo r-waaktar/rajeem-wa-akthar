@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Printer, MessageCircle, X, FileText, Receipt } from "lucide-react";
+import { useStore } from "@/lib/store";
 import {
   PAYMENT_METHOD_LABELS,
   ReceiptVoucher,
@@ -20,6 +21,8 @@ export function TaxInvoiceModal({
   onClose: () => void;
   hideWhatsApp?: boolean;
 }) {
+  const { db } = useStore();
+  const logoUrl = db.themeSettings.logoUrl || "/logo.jpg";
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
 
   useEffect(() => {
@@ -73,6 +76,11 @@ export function TaxInvoiceModal({
 
         <div className="p-6 space-y-4 text-sm">
           <div className="text-center border-b border-dashed border-slate-200 pb-4">
+            <img
+              src={logoUrl}
+              alt={invoice.sellerName}
+              className="w-16 h-16 rounded-2xl object-cover mx-auto mb-2 border border-amber-300/70 bg-black"
+            />
             <h2 className="text-lg font-extrabold text-slate-900">{invoice.sellerName}</h2>
             {businessAddress && (
               <p className="text-xs text-slate-500 mt-0.5">{businessAddress}</p>
@@ -108,13 +116,29 @@ export function TaxInvoiceModal({
 
           <div className="border border-slate-200 rounded-xl overflow-hidden">
             <div className="bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 flex justify-between">
-              <span>البيان / الباقة</span>
+              <span>البيان / الصنف</span>
               <span>المبلغ (شامل الضريبة)</span>
             </div>
-            <div className="px-3.5 py-3 flex justify-between items-center text-sm font-bold text-slate-900">
-              <span>{invoice.packageName}</span>
-              <span>{invoice.totalAmount.toFixed(2)} ر.س</span>
-            </div>
+            {invoice.items && invoice.items.length > 0 ? (
+              <div className="divide-y divide-slate-100">
+                {invoice.items.map((item, idx) => (
+                  <div
+                    key={`${item.mealId}-${idx}`}
+                    className="px-3.5 py-2.5 flex justify-between items-center text-xs font-bold text-slate-900"
+                  >
+                    <span>
+                      {item.mealName} (×{item.quantity})
+                    </span>
+                    <span>{(item.unitPrice * item.quantity).toFixed(2)} ر.س</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-3.5 py-3 flex justify-between items-center text-sm font-bold text-slate-900">
+                <span>{invoice.packageName}</span>
+                <span>{invoice.totalAmount.toFixed(2)} ر.س</span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5 text-xs border-t border-slate-200 pt-3">
@@ -201,6 +225,9 @@ export function ReceiptVoucherModal({
   sellerName: string;
   onClose: () => void;
 }) {
+  const { db } = useStore();
+  const logoUrl = db.themeSettings.logoUrl || "/logo.jpg";
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-xl overflow-hidden">
@@ -220,6 +247,11 @@ export function ReceiptVoucherModal({
 
         <div className="p-6 space-y-4 text-sm">
           <div className="text-center border-b border-dashed border-slate-200 pb-3">
+            <img
+              src={logoUrl}
+              alt={sellerName}
+              className="w-14 h-14 rounded-xl object-cover mx-auto mb-2 border border-amber-300/70 bg-black"
+            />
             <div className="font-extrabold text-slate-900 text-base">{sellerName}</div>
             <div className="text-xs font-bold text-emerald-700 mt-1">
               سند قبض مالي رقم {voucher.voucherNumber}

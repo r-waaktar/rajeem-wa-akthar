@@ -18,17 +18,17 @@ export const INITIAL_SEED: AppDatabase = {
     { id: "cat-meat", name: "وجبات اللحوم", sortOrder: 5, isActive: true, createdAt: now },
   ],
   meals: [
-    { id: "meal-fillet", categoryId: "cat-seafood", name: "سمك فيليه", defaultWeightGrams: 200, description: "فيليه أبيض مشوي بالأعشاب والليمون", isActive: true, createdAt: now },
-    { id: "meal-salmon", categoryId: "cat-seafood", name: "سالمون", defaultWeightGrams: 180, description: "شريحة سالمون مشوية غنية بالأوميغا 3", isActive: true, createdAt: now },
-    { id: "meal-shrimp", categoryId: "cat-seafood", name: "روبيان", defaultWeightGrams: 180, description: "روبيان متبل مشوي مع خضار سوتيه", isActive: true, createdAt: now },
-    { id: "meal-chicken-grilled", categoryId: "cat-chicken", name: "صدر دجاج مشوي", defaultWeightGrams: 220, description: "صدر دجاج متبل قليل الدسم مع أرز أبيض", isActive: true, createdAt: now },
-    { id: "meal-chicken-teriyaki", categoryId: "cat-chicken", name: "دجاج ترياكي", defaultWeightGrams: 200, description: "دجاج بصلصة الترياكي الصحية", isActive: true, createdAt: now },
-    { id: "meal-salad-caesar", categoryId: "cat-salads", name: "سلطة سيزر", defaultWeightGrams: 250, description: "خس روماني مع دجاج مشوي وصوص خفيف", isActive: true, createdAt: now },
-    { id: "meal-salad-quinoa", categoryId: "cat-salads", name: "سلطة كينوا", defaultWeightGrams: 250, description: "كينوا مع رمان وأفوكادو وخضار طازجة", isActive: true, createdAt: now },
-    { id: "meal-sand-club", categoryId: "cat-sandwiches", name: "كلوب ساندوتش دايت", defaultWeightGrams: 190, description: "خبز توست أسمر مع ديك رومي وخس", isActive: true, createdAt: now },
-    { id: "meal-sand-tuna", categoryId: "cat-sandwiches", name: "ساندوتش تونة", defaultWeightGrams: 180, description: "تونة بالماء مع خبز حبوب كاملة", isActive: true, createdAt: now },
-    { id: "meal-meat-steak", categoryId: "cat-meat", name: "ستيك لحم مشوي", defaultWeightGrams: 200, description: "تندرلوين مشوي مع بطاطا مهروسة", isActive: true, createdAt: now },
-    { id: "meal-meat-kofta", categoryId: "cat-meat", name: "كفتة لحم دايت", defaultWeightGrams: 200, description: "كفتة لحم صافي مشوية بالفرن", isActive: true, createdAt: now },
+    { id: "meal-fillet", categoryId: "cat-seafood", name: "سمك فيليه", defaultWeightGrams: 200, directPrice: 42, description: "فيليه أبيض مشوي بالأعشاب والليمون", isActive: true, createdAt: now },
+    { id: "meal-salmon", categoryId: "cat-seafood", name: "سالمون", defaultWeightGrams: 180, directPrice: 55, description: "شريحة سالمون مشوية غنية بالأوميغا 3", isActive: true, createdAt: now },
+    { id: "meal-shrimp", categoryId: "cat-seafood", name: "روبيان", defaultWeightGrams: 180, directPrice: 48, description: "روبيان متبل مشوي مع خضار سوتيه", isActive: true, createdAt: now },
+    { id: "meal-chicken-grilled", categoryId: "cat-chicken", name: "صدر دجاج مشوي", defaultWeightGrams: 220, directPrice: 32, description: "صدر دجاج متبل قليل الدسم مع أرز أبيض", isActive: true, createdAt: now },
+    { id: "meal-chicken-teriyaki", categoryId: "cat-chicken", name: "دجاج ترياكي", defaultWeightGrams: 200, directPrice: 35, description: "دجاج بصلصة الترياكي الصحية", isActive: true, createdAt: now },
+    { id: "meal-salad-caesar", categoryId: "cat-salads", name: "سلطة سيزر", defaultWeightGrams: 250, directPrice: 24, description: "خس روماني مع دجاج مشوي وصوص خفيف", isActive: true, createdAt: now },
+    { id: "meal-salad-quinoa", categoryId: "cat-salads", name: "سلطة كينوا", defaultWeightGrams: 250, directPrice: 26, description: "كينوا مع رمان وأفوكادو وخضار طازجة", isActive: true, createdAt: now },
+    { id: "meal-sand-club", categoryId: "cat-sandwiches", name: "كلوب ساندوتش دايت", defaultWeightGrams: 190, directPrice: 22, description: "خبز توست أسمر مع ديك رومي وخس", isActive: true, createdAt: now },
+    { id: "meal-sand-tuna", categoryId: "cat-sandwiches", name: "ساندوتش تونة", defaultWeightGrams: 180, directPrice: 20, description: "تونة بالماء مع خبز حبوب كاملة", isActive: true, createdAt: now },
+    { id: "meal-meat-steak", categoryId: "cat-meat", name: "ستيك لحم مشوي", defaultWeightGrams: 200, directPrice: 58, description: "تندرلوين مشوي مع بطاطا مهروسة", isActive: true, createdAt: now },
+    { id: "meal-meat-kofta", categoryId: "cat-meat", name: "كفتة لحم دايت", defaultWeightGrams: 200, directPrice: 38, description: "كفتة لحم صافي مشوية بالفرن", isActive: true, createdAt: now },
   ],
   customers: [
     {
@@ -201,6 +201,7 @@ export const INITIAL_SEED: AppDatabase = {
   mealRequests: [],
   renewalRequests: [],
   complaints: [],
+  directSales: [],
   promotions: [
     {
       id: "promo-1",

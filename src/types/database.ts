@@ -25,6 +25,7 @@ export interface Meal {
   categoryId: string;
   name: string;
   defaultWeightGrams: number;
+  directPrice: number;
   description?: string;
   imageUrl?: string;
   isActive: boolean;
@@ -184,11 +185,13 @@ export interface Promotion {
 export interface TaxInvoice {
   id: string;
   invoiceNumber: string;
+  saleType?: "subscription" | "direct" | "staff_free";
   subscriptionId: string;
   customerId: string;
   customerName: string;
   customerPhone: string;
   packageName: string;
+  items?: { mealId: string; mealName: string; quantity: number; unitPrice: number }[];
   subtotal: number;
   vatAmount: number;
   totalAmount: number;
@@ -202,6 +205,20 @@ export interface TaxInvoice {
   zatcaQrBase64: string;
   issuedAt: string;
   issuedBy: string;
+}
+
+export interface DirectSale {
+  id: string;
+  invoiceId: string;
+  saleKind: "walk_in" | "staff_free";
+  customerName: string;
+  customerPhone?: string;
+  staffName?: string;
+  items: { mealId: string; mealName: string; quantity: number; unitPrice: number }[];
+  totalAmount: number;
+  paymentMethod: PaymentMethod;
+  createdBy: string;
+  createdAt: string;
 }
 
 export interface ReceiptVoucher {
@@ -247,6 +264,7 @@ export interface AppDatabase {
   promotions: Promotion[];
   taxInvoices: TaxInvoice[];
   receiptVouchers: ReceiptVoucher[];
+  directSales: DirectSale[];
   packages: SubscriptionPackage[];
   staff: StaffUser[];
   businessProfile: BusinessProfile;

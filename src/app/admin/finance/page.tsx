@@ -87,8 +87,24 @@ export default function FinancePage() {
     [db.receiptVouchers, period, selectedDay, selectedMonth, selectedYear]
   );
 
+  const filteredDirectSales = useMemo(
+    () => db.directSales.filter((s) => matchesPeriod(s.createdAt)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [db.directSales, period, selectedDay, selectedMonth, selectedYear]
+  );
+
   const stats = useMemo(() => {
     const totalSales = filteredInvoices.reduce((acc, i) => acc + i.totalAmount, 0);
+    const subscriptionSales = filteredInvoices
+      .filter((i) => !i.saleType || i.saleType === "subscription")
+      .reduce((acc, i) => acc + i.totalAmount, 0);
+    const directSalesTotal = filteredInvoices
+      .filter((i) => i.saleType === "direct")
+      .reduce((acc, i) => acc + i.totalAmount, 0);
+    const staffFreeMealsCount = filteredDirectSales
+      .filter((s) => s.saleKind === "staff_free")
+      .reduce((acc, s) => acc + s.items.reduce((q, it) => q + it.quantity, 0), 0);
+
     const totalVat = filteredInvoices.reduce((acc, i) => acc + i.vatAmount, 0);
     const collected = filteredVouchers.reduce((acc, v) => acc + v.amount, 0);
     const remaining = filteredInvoices.reduce((acc, i) => acc + i.remainingAmount, 0);
@@ -98,8 +114,17 @@ export default function FinancePage() {
       byMethod[v.paymentMethod] = (byMethod[v.paymentMethod] ?? 0) + v.amount;
     }
 
-    return { totalSales, totalVat, collected, remaining, byMethod };
-  }, [filteredInvoices, filteredVouchers]);
+    return {
+      totalSales,
+      subscriptionSales,
+      directSalesTotal,
+      staffFreeMealsCount,
+      totalVat,
+      collected,
+      remaining,
+      byMethod,
+    };
+  }, [filteredInvoices, filteredVouchers, filteredDirectSales]);
 
   if (!permissions.manageFinance) {
     return (
@@ -221,12 +246,40 @@ export default function FinancePage() {
         </div>
       </div>
 
+      {/* Report Header with Live Store Logo (Visible on Screen & Print) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <img
+            src={db.themeSettings.logoUrl || "/logo.jpg"}
+            alt={db.businessProfile.sellerName}
+            className="w-14 h-14 rounded-xl object-cover border border-amber-300/70 bg-black shrink-0"
+          />
+          <div>
+            <div className="font-extrabold text-slate-900 text-base">
+              {db.businessProfile.sellerName}
+            </div>
+            <div className="text-xs text-slate-500">
+              التقرير المالي • الرقم الضريبي: {db.businessProfile.vatNumber}
+            </div>
+          </div>
+        </div>
+        <div className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg">
+          {period === "daily"
+            ? `التقرير اليومي: ${selectedDay}`
+            : period === "monthly"
+            ? `التقرير الشهري: ${selectedMonth}`
+            : period === "yearly"
+            ? `التقرير السنوي: ${selectedYear}`
+            : "التقرير الشامل (كل الفترات)"}
+        </div>
+      </div>
+
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <div className="text-xs text-slate-500 font-semibold flex items-center gap-1.5">
             <TrendingUp className="w-4 h-4 text-emerald-600" />
-            إجمالي قيمة الاشتراكات
+            إجمالي المبيعات الكلي
           </div>
           <div className="text-2xl font-extrabold text-slate-900 mt-1">
             {stats.totalSales.toFixed(2)} <span className="text-xs">ر.س</span>
@@ -255,6 +308,28 @@ export default function FinancePage() {
           <div className="text-2xl font-extrabold text-slate-900 mt-1">
             {stats.totalVat.toFixed(2)} <span className="text-xs">ر.س</span>
           </div>
+        </div>
+      </div>
+
+      {/* Sales Breakdown: Subscriptions vs Direct Sales vs Staff Free Meals */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-4 grid sm:grid-cols-3 gap-4 text-xs">
+        <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl p-3 flex items-center justify-between">
+          <span className="font-bold text-emerald-900">مبيعات الاشتراكات</span>
+          <strong className="text-sm text-emerald-800">
+            {stats.subscriptionSales.toFixed(2)} ر.س
+          </strong>
+        </div>
+        <div className="bg-teal-50/70 border border-teal-100 rounded-xl p-3 flex items-center justify-between">
+          <span className="font-bold text-teal-900">المبيعات المباشرة (الكاشير)</span>
+          <strong className="text-sm text-teal-800">
+            {stats.directSalesTotal.toFixed(2)} ر.س
+          </strong>
+        </div>
+        <div className="bg-amber-50/70 border border-amber-100 rounded-xl p-3 flex items-center justify-between">
+          <span className="font-bold text-amber-900">الوجبات المجانية للموظفين</span>
+          <strong className="text-sm text-amber-800">
+            {stats.staffFreeMealsCount} وجبة
+          </strong>
         </div>
       </div>
 
@@ -363,6 +438,21 @@ export default function FinancePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-extrabold text-sm text-slate-900">
                       #{inv.invoiceNumber} — {inv.customerName}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        inv.saleType === "direct"
+                          ? "bg-teal-100 text-teal-800"
+                          : inv.saleType === "staff_free"
+                          ? "bg-purple-100 text-purple-800"
+                          : "bg-slate-100 text-slate-700"
+                      }`}
+                    >
+                      {inv.saleType === "direct"
+                        ? "مبيعات مباشرة"
+                        : inv.saleType === "staff_free"
+                        ? "وجبة موظفين مجانية"
+                        : "اشتراك"}
                     </span>
                     <span
                       className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
