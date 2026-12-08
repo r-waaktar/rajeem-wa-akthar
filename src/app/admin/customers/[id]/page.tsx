@@ -181,11 +181,11 @@ function CustomerDetailContent() {
           </Link>
           {permissions.createSubscription && (
             <Link
-              href="/admin/subscriptions/new"
+              href={`/admin/subscriptions/new?customerId=${customer.id}`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold"
             >
               <PlusCircle className="w-4 h-4" />
-              اشتراك جديد
+              {activeSub ? "تجديد / تمديد الاشتراك" : "إضافة اشتراك جديد"}
             </Link>
           )}
         </div>

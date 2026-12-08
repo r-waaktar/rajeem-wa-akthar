@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Search,
   PlusCircle,
@@ -17,6 +18,7 @@ import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/lib/store";
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
   const { db, hydrated, permissions } = useStore();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
@@ -223,7 +225,20 @@ export default function AdminDashboardPage() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between md:justify-end gap-5 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100 shrink-0">
+                <div className="flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100 shrink-0">
+                  {permissions.createSubscription && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        router.push(`/admin/subscriptions/new?customerId=${customer.id}`);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-600 text-teal-800 hover:text-white border border-teal-200 text-xs font-bold transition-colors"
+                    >
+                      {activeSub ? "تجديد / تمديد" : "تجديد الاشتراك"}
+                    </button>
+                  )}
                   <div className="text-right">
                     <div className="text-xs text-slate-500">الوجبات المتبقية</div>
                     <div className="text-xl font-extrabold text-emerald-700">

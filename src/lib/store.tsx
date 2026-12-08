@@ -60,6 +60,7 @@ export interface CreateSubscriptionInput {
   paidAmount?: number;
   paymentMethod?: PaymentMethod;
   promotionId?: string;
+  extendExisting?: boolean;
   quotas: { mealId: string; allowedCount: number; weightGrams: number }[];
 }
 
@@ -210,6 +211,56 @@ function makeId(prefix: string): string {
     return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function calcRemainingDays(endDateStr: string, fromDateStr: string): number {
+  const endMs = new Date(`${endDateStr}T00:00:00`).getTime();
+  const fromMs = new Date(`${fromDateStr}T00:00:00`).getTime();
+  if (Number.isNaN(endMs) || Number.isNaN(fromMs)) return 0;
+  return Math.max(0, Math.round((endMs - fromMs) / 86400000));
+}
+
+function addDaysToIsoDate(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function mergeCarriedOverQuotas(
+  baseQuotas: { mealId: string; allowedCount: number; weightGrams: number }[],
+  oldQuotas: SubscriptionQuota[],
+  newSubscriptionId: string
+): SubscriptionQuota[] {
+  const map = new Map<string, SubscriptionQuota>();
+  for (const q of baseQuotas) {
+    map.set(q.mealId, {
+      id: makeId("q"),
+      subscriptionId: newSubscriptionId,
+      mealId: q.mealId,
+      allowedCount: q.allowedCount,
+      usedCount: 0,
+      weightGrams: q.weightGrams > 0 ? q.weightGrams : 200,
+    });
+  }
+  for (const oldQ of oldQuotas) {
+    const rem = Math.max(0, oldQ.allowedCount - oldQ.usedCount);
+    if (rem <= 0) continue;
+    const existing = map.get(oldQ.mealId);
+    if (existing) {
+      existing.allowedCount += rem;
+    } else {
+      map.set(oldQ.mealId, {
+        id: makeId("q"),
+        subscriptionId: newSubscriptionId,
+        mealId: oldQ.mealId,
+        allowedCount: rem,
+        usedCount: 0,
+        weightGrams: oldQ.weightGrams > 0 ? oldQ.weightGrams : 200,
+      });
+    }
+  }
+  return Array.from(map.values());
 }
 
 function normalizeDb(parsed: Partial<AppDatabase>): AppDatabase {
@@ -707,7 +758,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         targetCustomerId = customerToAdd.id;
       }
 
-      const totalMeals = activeQuotas.reduce((acc, q) => acc + q.allowedCount, 0);
+      const existingActive = db.subscriptions.find(
+        (s) => s.customerId === targetCustomerId && s.status === "active"
+      );
+      const shouldExtend = Boolean(existingActive && input.extendExisting !== false);
+      const remainingDays = shouldExtend && existingActive
+        ? calcRemainingDays(existingActive.endDate, input.startDate)
+        : 0;
+      const effectiveDurationDays = remainingDays + input.durationDays;
+      const effectiveEndDate =
+        shouldExtend && existingActive && remainingDays > 0
+          ? addDaysToIsoDate(existingActive.endDate, input.durationDays)
+          : input.endDate;
+
       const rawTotal = Math.max(0, Number(input.totalAmount ?? 0));
 
       let discountAmount = 0;
@@ -733,15 +796,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const paymentStatus: PaymentStatus =
         paidAmount >= totalAmount ? "paid" : paidAmount > 0 ? "partial" : "unpaid";
       const nowIso = new Date().toISOString();
+      const newSubId = makeId("sub");
+
+      const oldQuotas =
+        shouldExtend && existingActive
+          ? db.quotas.filter((q) => q.subscriptionId === existingActive.id)
+          : [];
+      const newQuotas = mergeCarriedOverQuotas(activeQuotas, oldQuotas, newSubId);
+      const totalMeals = newQuotas.reduce((acc, q) => acc + q.allowedCount, 0);
 
       const newSub: Subscription = {
-        id: makeId("sub"),
+        id: newSubId,
         customerId: targetCustomerId,
         packageName: input.packageName.trim() || "اشتراك مخصص",
         totalMeals,
-        durationDays: input.durationDays,
+        durationDays: effectiveDurationDays,
         startDate: input.startDate,
-        endDate: input.endDate,
+        endDate: effectiveEndDate,
         status: "active",
         totalAmount,
         paidAmount,
@@ -751,15 +822,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         createdBy: `${activeStaff.fullName} (${activeStaff.role === "admin" ? "مدير" : "موظف"})`,
         createdAt: nowIso,
       };
-
-      const newQuotas: SubscriptionQuota[] = activeQuotas.map((q) => ({
-        id: makeId("q"),
-        subscriptionId: newSub.id,
-        mealId: q.mealId,
-        allowedCount: q.allowedCount,
-        usedCount: 0,
-        weightGrams: q.weightGrams > 0 ? q.weightGrams : 200,
-      }));
 
       const targetCustomerObj =
         customerToAdd ?? db.customers.find((c) => c.id === targetCustomerId);
@@ -835,7 +897,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, data: newSub };
     },
-    [db.customers, db.promotions, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff, commitDb]
+    [db.customers, db.subscriptions, db.quotas, db.promotions, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff, commitDb]
   );
 
   const requestSubscriptionRenewal = useCallback(
@@ -844,16 +906,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       packageId: string,
       onlinePayment?: { ref?: string; method?: string; paidAmount?: number }
     ): ActionResult<RenewalRequest> => {
-      const existingActive = db.subscriptions.find(
-        (s) => s.customerId === customerId && s.status === "active"
-      );
-      if (existingActive) {
-        return {
-          ok: false,
-          error: `لديك اشتراك فعال حالياً (${existingActive.packageName}) ينتهي في ${existingActive.endDate}. لا يمكن تجديد أو تفعيل اشتراك جديد قبل انتهاء الاشتراك الحالي.`,
-        };
-      }
-
       const existingPending = db.renewalRequests.find(
         (r) => r.customerId === customerId && r.status === "pending"
       );
@@ -1002,19 +1054,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         paidAmount >= totalAmount ? "paid" : paidAmount > 0 ? "partial" : "unpaid";
 
       const today = new Date();
-      const end = new Date(today);
-      end.setDate(end.getDate() + pkg.durationDays);
-
       const startDate = today.toISOString().slice(0, 10);
-      const endDate = end.toISOString().slice(0, 10);
+      const existingActive = db.subscriptions.find(
+        (s) => s.customerId === req.customerId && s.status === "active"
+      );
+      const remainingDays = existingActive ? calcRemainingDays(existingActive.endDate, startDate) : 0;
+      const effectiveDurationDays = remainingDays + pkg.durationDays;
+      const endDate =
+        existingActive && remainingDays > 0
+          ? addDaysToIsoDate(existingActive.endDate, pkg.durationDays)
+          : addDaysToIsoDate(startDate, pkg.durationDays);
       const nowIso = new Date().toISOString();
+      const newSubId = makeId("sub");
+
+      const oldQuotas = existingActive
+        ? db.quotas.filter((q) => q.subscriptionId === existingActive.id)
+        : [];
+      const newQuotas = mergeCarriedOverQuotas(pkg.defaultQuotas, oldQuotas, newSubId);
+      const totalMeals = newQuotas.reduce((acc, q) => acc + q.allowedCount, 0);
 
       const newSub: Subscription = {
-        id: makeId("sub"),
+        id: newSubId,
         customerId: req.customerId,
         packageName: pkg.name,
-        totalMeals: pkg.totalMeals,
-        durationDays: pkg.durationDays,
+        totalMeals,
+        durationDays: effectiveDurationDays,
         startDate,
         endDate,
         status: "active",
@@ -1023,18 +1087,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         paymentStatus,
         createdBy: req.isNewCustomer
           ? `تسجيل ذاتي بموافقة ${activeStaff.fullName}`
+          : remainingDays > 0
+          ? `تجديد وتمديد (+${remainingDays} يوم متبقية) بموافقة ${activeStaff.fullName}`
           : `تجديد بموافقة ${activeStaff.fullName}`,
         createdAt: nowIso,
       };
-
-      const newQuotas: SubscriptionQuota[] = pkg.defaultQuotas.map((q) => ({
-        id: makeId("q"),
-        subscriptionId: newSub.id,
-        mealId: q.mealId,
-        allowedCount: q.allowedCount,
-        usedCount: 0,
-        weightGrams: q.weightGrams,
-      }));
 
       const vat = calculateVatBreakdown(totalAmount);
       const newInvoice: TaxInvoice = {
@@ -1115,7 +1172,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, data: newSub };
     },
-    [db.renewalRequests, db.packages, db.customers, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff.fullName, commitDb]
+    [db.renewalRequests, db.packages, db.customers, db.subscriptions, db.quotas, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff.fullName, commitDb]
   );
 
   const rejectRenewalRequest = useCallback(

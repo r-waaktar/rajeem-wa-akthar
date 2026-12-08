@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   UserPlus,
   Search,
@@ -22,15 +22,41 @@ function addDays(dateStr: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function calcRemainingDays(endDateStr: string, fromDateStr: string): number {
+  const endMs = new Date(`${endDateStr}T00:00:00`).getTime();
+  const fromMs = new Date(`${fromDateStr}T00:00:00`).getTime();
+  if (Number.isNaN(endMs) || Number.isNaN(fromMs)) return 0;
+  return Math.max(0, Math.round((endMs - fromMs) / 86400000));
+}
+
 export default function NewSubscriptionPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell title="إنشاء أو تجديد اشتراك">
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500">
+            جاري تحميل الصفحة...
+          </div>
+        </AdminShell>
+      }
+    >
+      <NewSubscriptionContent />
+    </Suspense>
+  );
+}
+
+function NewSubscriptionContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialCustomerId = searchParams.get("customerId");
   const { db, permissions, createSubscription } = useStore();
 
   // Customer selection mode: existing lookup by nationalId/phone OR new customer
   const [lookupMode, setLookupMode] = useState<"nationalId" | "phone">("phone");
   const [lookupValue, setLookupValue] = useState("");
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(initialCustomerId);
   const [createNewCustomer, setCreateNewCustomer] = useState(false);
+  const [extendExisting, setExtendExisting] = useState(true);
 
   const [newCustomer, setNewCustomer] = useState({
     fullName: "",
@@ -82,6 +108,30 @@ export default function NewSubscriptionPage() {
     }
     return matchedCustomer;
   }, [db.customers, selectedCustomerId, matchedCustomer]);
+
+  const activeCustomerSub = useMemo(() => {
+    if (!activeCustomer || createNewCustomer) return null;
+    return (
+      db.subscriptions.find(
+        (s) => s.customerId === activeCustomer.id && s.status === "active"
+      ) ?? null
+    );
+  }, [db.subscriptions, activeCustomer, createNewCustomer]);
+
+  const remainingOldDays = useMemo(() => {
+    if (!activeCustomerSub) return 0;
+    return calcRemainingDays(activeCustomerSub.endDate, startDate);
+  }, [activeCustomerSub, startDate]);
+
+  const stackedTotalDays =
+    activeCustomerSub && extendExisting
+      ? remainingOldDays + Number(durationDays || 0)
+      : Number(durationDays || 0);
+
+  const stackedEndDate =
+    activeCustomerSub && extendExisting && remainingOldDays > 0
+      ? addDays(activeCustomerSub.endDate, Number(durationDays || 0))
+      : endDate;
 
   const totalSelectedMeals = useMemo(() => {
     return Object.values(quotaMap).reduce(
@@ -182,6 +232,7 @@ export default function NewSubscriptionPage() {
       paidAmount: effectivePaid,
       paymentMethod,
       promotionId: selectedPromoId || undefined,
+      extendExisting,
       quotas,
     });
 
@@ -285,14 +336,45 @@ export default function NewSubscriptionPage() {
               </div>
 
               {activeCustomer ? (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <div className="flex items-center gap-2 text-emerald-900 font-bold">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    العميل المحدد: {activeCustomer.fullName}
+                <div className="space-y-3">
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <div className="flex items-center gap-2 text-emerald-900 font-bold">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      العميل المحدد: {activeCustomer.fullName}
+                    </div>
+                    <div className="text-xs text-emerald-800">
+                      الهوية: {activeCustomer.nationalId || "—"} | الجوال: {activeCustomer.phone || "—"}
+                    </div>
                   </div>
-                  <div className="text-xs text-emerald-800">
-                    الهوية: {activeCustomer.nationalId || "—"} | الجوال: {activeCustomer.phone || "—"}
-                  </div>
+
+                  {activeCustomerSub && (
+                    <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 space-y-2 text-xs text-teal-950">
+                      <div className="font-extrabold text-sm text-teal-900 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          تجديد وتمديد اشتراك فعال ({activeCustomerSub.packageName})
+                        </span>
+                        <span className="bg-teal-600 text-white px-2.5 py-1 rounded-lg text-xs">
+                          المدة الإجمالية: {stackedTotalDays} يوم
+                        </span>
+                      </div>
+                      <p>
+                        متبقي من الاشتراك الحالي <strong>{remainingOldDays} يوم</strong> (ينتهي في{" "}
+                        {activeCustomerSub.endDate}). عند إضافة{" "}
+                        <strong>{durationDays} يوم</strong> جديدة، يصبح الإجمالي{" "}
+                        <strong>{stackedTotalDays} يوم</strong> وينتهي في{" "}
+                        <strong>{stackedEndDate}</strong>، مع ترحيل الوجبات المتبقية تلقائياً.
+                      </p>
+                      <label className="inline-flex items-center gap-2 font-bold cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={extendExisting}
+                          onChange={(e) => setExtendExisting(e.target.checked)}
+                          className="accent-teal-600 w-4 h-4"
+                        />
+                        <span>إضافة مدة الاشتراك الجديد على المدة المتبقية من الاشتراك الحالي</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
               ) : (
                 lookupValue.trim().length > 0 && (

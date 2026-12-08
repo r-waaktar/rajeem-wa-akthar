@@ -240,14 +240,6 @@ export default function CustomerPortalPage() {
     const pkg = db.packages.find((p) => p.id === packageId && p.isActive);
     if (!pkg) return;
 
-    if (activeSub) {
-      setPortalAlert({
-        type: "err",
-        text: `لديك اشتراك فعال حالياً (${activeSub.packageName}) ينتهي في ${activeSub.endDate}. لا يمكن تجديد الاشتراك قبل انتهائه.`,
-      });
-      return;
-    }
-
     if (db.paymentGateway.isEnabled) {
       setPaymentTarget({ mode: "renew", pkg });
       return;
@@ -640,9 +632,23 @@ export default function CustomerPortalPage() {
                 </div>
               </div>
               {activeSub && (
-                <div className="flex items-center gap-2 text-xs font-bold bg-teal-50 text-teal-800 px-3.5 py-2 rounded-xl">
-                  <Calendar className="w-4 h-4" />
-                  ينتهي اشتراكك في {activeSub.endDate}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold bg-teal-50 text-teal-800 px-3.5 py-2 rounded-xl">
+                    <Calendar className="w-4 h-4" />
+                    ينتهي اشتراكك في {activeSub.endDate} ({activeSub.durationDays} يوم إجمالاً)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById("portal-packages")
+                        ?.scrollIntoView({ behavior: "smooth" })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" />
+                    إضافة اشتراك جديد
+                  </button>
                 </div>
               )}
             </div>
@@ -951,11 +957,13 @@ export default function CustomerPortalPage() {
             </div>
 
             {/* Renew Subscription Section */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+            <div id="portal-packages" className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-bold text-slate-900 flex items-center gap-2">
                   <RefreshCw className="w-5 h-5 text-teal-600" />
-                  تجديد الاشتراك واختيار الباقة المناسبة
+                  {activeSub
+                    ? "إضافة اشتراك جديد / تجديد الاشتراك"
+                    : "تجديد الاشتراك واختيار الباقة المناسبة"}
                 </h2>
 
                 {restaurantWa && (
@@ -973,15 +981,25 @@ export default function CustomerPortalPage() {
                 )}
               </div>
 
-              {activeSub && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs font-bold text-amber-900 flex items-center gap-2">
-                  <AlertOctagon className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    لديك اشتراك فعال حالياً ينتهي في {activeSub.endDate} — لا يمكن تفعيل
-                    اشتراك جديد قبل انتهاء الاشتراك الحالي.
-                  </span>
-                </div>
-              )}
+              {activeSub && (() => {
+                const todayIso = new Date().toISOString().slice(0, 10);
+                const endMs = new Date(`${activeSub.endDate}T00:00:00`).getTime();
+                const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
+                const remDays =
+                  Number.isNaN(endMs) || Number.isNaN(nowMs)
+                    ? 0
+                    : Math.max(0, Math.round((endMs - nowMs) / 86400000));
+                return (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs font-bold text-emerald-900 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      لديك اشتراك فعال حالياً متبقٍ فيه {remDays} يوم (ينتهي في{" "}
+                      {activeSub.endDate}). عند طلب إضافة اشتراك جديد ستُضاف مدته فوق
+                      المدة المتبقية تلقائياً بعد سداد المبلغ وموافقة المطعم.
+                    </span>
+                  </div>
+                );
+              })()}
 
               {customerPendingRenewals.length > 0 && (
                 <div className="bg-teal-50 border border-teal-200 rounded-xl p-3.5 text-xs font-bold text-teal-900 flex items-center gap-2">
@@ -1017,22 +1035,37 @@ export default function CustomerPortalPage() {
                         <div className="text-xs text-slate-600 mt-1">
                           {pkg.totalMeals} وجبة • {pkg.durationDays} يوم
                         </div>
+                        {activeSub && (() => {
+                          const todayIso = new Date().toISOString().slice(0, 10);
+                          const endMs = new Date(`${activeSub.endDate}T00:00:00`).getTime();
+                          const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
+                          const remDays =
+                            Number.isNaN(endMs) || Number.isNaN(nowMs)
+                              ? 0
+                              : Math.max(0, Math.round((endMs - nowMs) / 86400000));
+                          return (
+                            <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 mt-2">
+                              الإجمالي بعد الإضافة: {remDays + pkg.durationDays} يوم ({remDays} متبقية + {pkg.durationDays} جديدة)
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="mt-4 space-y-2">
                         <button
                           type="button"
+                          disabled={customerPendingRenewals.length > 0}
                           onClick={() => handleRenewPackage(pkg.id)}
                           className={`w-full py-2 rounded-xl text-xs font-bold ${
-                            activeSub
+                            customerPendingRenewals.length > 0
                               ? "bg-slate-200 text-slate-500 cursor-not-allowed"
                               : "bg-teal-600 hover:bg-teal-700 text-white"
                           }`}
                         >
-                          {activeSub
-                            ? "لا يمكن التجديد لوجود اشتراك فعال"
-                            : customerPendingRenewals.length > 0
-                            ? "يوجد طلب تجديد قيد المراجعة"
+                          {customerPendingRenewals.length > 0
+                            ? "يوجد طلب اشتراك قيد المراجعة"
+                            : activeSub
+                            ? "إضافة اشتراك جديد (يرفع الطلب للمطعم)"
                             : "طلب تجديد الاشتراك (بانتظار تأكيد السداد)"}
                         </button>
 
