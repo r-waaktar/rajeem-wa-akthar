@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppDatabase,
   BusinessProfile,
@@ -29,7 +29,7 @@ import {
   ThemeSettings,
 } from "@/types/database";
 import { INITIAL_SEED } from "./seed";
-import { isSupabaseConfigured } from "./supabase";
+import { isSupabaseConfigured, supabase } from "./supabase";
 import { buildZatcaQrTlvBase64, calculateVatBreakdown } from "./zatca";
 
 const STORAGE_KEY = "rajeem_wa_akthar_db_v1";
@@ -212,89 +212,117 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function normalizeDb(parsed: Partial<AppDatabase>): AppDatabase {
+  const baseStaff = parsed.staff && parsed.staff.length > 0 ? parsed.staff : INITIAL_SEED.staff;
+  const normalizedStaff = baseStaff.map((s, idx) => {
+    const isPrimaryAdmin = s.id === "staff-1";
+    return {
+      ...s,
+      role: isPrimaryAdmin ? ("admin" as const) : s.role,
+      isActive: isPrimaryAdmin ? true : s.isActive,
+      pinCode: s.pinCode || (isPrimaryAdmin ? "1111" : idx === 1 ? "2222" : "3333"),
+    };
+  });
+  if (!normalizedStaff.some((s) => s.role === "admin" && s.isActive)) {
+    normalizedStaff.unshift(INITIAL_SEED.staff[0]);
+  }
+  return {
+    ...INITIAL_SEED,
+    ...parsed,
+    staff: normalizedStaff,
+    mealRequests: parsed.mealRequests ?? [],
+    renewalRequests: parsed.renewalRequests ?? [],
+    complaints: parsed.complaints ?? [],
+    directSales: parsed.directSales ?? [],
+    meals: (parsed.meals ?? INITIAL_SEED.meals).map((m) => {
+      const seedMeal = INITIAL_SEED.meals.find((sm) => sm.id === m.id);
+      return {
+        ...m,
+        directPrice: m.directPrice ?? seedMeal?.directPrice ?? 35,
+      };
+    }),
+    promotions: parsed.promotions ?? INITIAL_SEED.promotions,
+    taxInvoices: parsed.taxInvoices ?? INITIAL_SEED.taxInvoices,
+    receiptVouchers: parsed.receiptVouchers ?? INITIAL_SEED.receiptVouchers,
+    businessProfile: parsed.businessProfile ?? INITIAL_SEED.businessProfile,
+    paymentGateway: parsed.paymentGateway ?? INITIAL_SEED.paymentGateway,
+    themeSettings: parsed.themeSettings ?? INITIAL_SEED.themeSettings,
+    subscriptions: (parsed.subscriptions ?? INITIAL_SEED.subscriptions).map((sub) => ({
+      ...sub,
+      totalAmount: sub.totalAmount ?? 0,
+      paidAmount: sub.paidAmount ?? (sub.totalAmount ?? 0),
+      paymentStatus: sub.paymentStatus ?? "paid",
+    })),
+    restaurantWhatsapp: parsed.restaurantWhatsapp ?? INITIAL_SEED.restaurantWhatsapp,
+  };
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<AppDatabase>(INITIAL_SEED);
   const [hydrated, setHydrated] = useState(false);
   const [activeStaffId, setActiveStaffIdState] = useState<string>(INITIAL_SEED.staff[0].id);
   const [staffAuthenticated, setStaffAuthenticated] = useState<boolean>(false);
+  const lastUpdatedRef = useRef<string>(INITIAL_SEED.lastUpdatedAt);
+  const isSavingRef = useRef<boolean>(false);
 
-  // Load initial state from localStorage
+  // Load initial state from shared server database (/api/db) with localStorage fallback
   useEffect(() => {
+    let active = true;
+
     try {
+      const savedStaff = localStorage.getItem(STAFF_SESSION_KEY);
+      if (savedStaff) setActiveStaffIdState(savedStaff);
+      const savedAuth = sessionStorage.getItem(STAFF_AUTH_KEY);
+      if (savedAuth === "true") setStaffAuthenticated(true);
+
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as AppDatabase;
         if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
-          const baseStaff = parsed.staff && parsed.staff.length > 0 ? parsed.staff : INITIAL_SEED.staff;
-          const normalizedStaff = baseStaff.map((s, idx) => {
-            const isPrimaryAdmin = s.id === "staff-1";
-            return {
-              ...s,
-              role: isPrimaryAdmin ? ("admin" as const) : s.role,
-              isActive: isPrimaryAdmin ? true : s.isActive,
-              pinCode: s.pinCode || (isPrimaryAdmin ? "1111" : idx === 1 ? "2222" : "3333"),
-            };
-          });
-          if (!normalizedStaff.some((s) => s.role === "admin" && s.isActive)) {
-            normalizedStaff.unshift(INITIAL_SEED.staff[0]);
-          }
-          setDb({
-            ...INITIAL_SEED,
-            ...parsed,
-            staff: normalizedStaff,
-            mealRequests: parsed.mealRequests ?? [],
-            renewalRequests: parsed.renewalRequests ?? [],
-            complaints: parsed.complaints ?? [],
-            directSales: parsed.directSales ?? [],
-            meals: (parsed.meals ?? INITIAL_SEED.meals).map((m) => {
-              const seedMeal = INITIAL_SEED.meals.find((sm) => sm.id === m.id);
-              return {
-                ...m,
-                directPrice: m.directPrice ?? seedMeal?.directPrice ?? 35,
-              };
-            }),
-            promotions: parsed.promotions ?? INITIAL_SEED.promotions,
-            taxInvoices: parsed.taxInvoices ?? INITIAL_SEED.taxInvoices,
-            receiptVouchers: parsed.receiptVouchers ?? INITIAL_SEED.receiptVouchers,
-            businessProfile: parsed.businessProfile ?? INITIAL_SEED.businessProfile,
-            paymentGateway: parsed.paymentGateway ?? INITIAL_SEED.paymentGateway,
-            themeSettings: parsed.themeSettings ?? INITIAL_SEED.themeSettings,
-            subscriptions: (parsed.subscriptions ?? INITIAL_SEED.subscriptions).map((sub) => ({
-              ...sub,
-              totalAmount: sub.totalAmount ?? 0,
-              paidAmount: sub.paidAmount ?? (sub.totalAmount ?? 0),
-              paymentStatus: sub.paymentStatus ?? "paid",
-            })),
-            restaurantWhatsapp: parsed.restaurantWhatsapp ?? INITIAL_SEED.restaurantWhatsapp,
-          });
+          const norm = normalizeDb(parsed);
+          lastUpdatedRef.current = norm.lastUpdatedAt;
+          setDb(norm);
         }
-      } else {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SEED));
-      }
-
-      const savedStaff = localStorage.getItem(STAFF_SESSION_KEY);
-      if (savedStaff) {
-        setActiveStaffIdState(savedStaff);
-      }
-      const savedAuth = sessionStorage.getItem(STAFF_AUTH_KEY);
-      if (savedAuth === "true") {
-        setStaffAuthenticated(true);
       }
     } catch {
-      // Fallback to INITIAL_SEED
-    } finally {
-      setHydrated(true);
+      // ignore local cache read errors
     }
+
+    fetch("/api/db", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((serverData: AppDatabase | null) => {
+        if (!active || !serverData || !Array.isArray(serverData.customers)) return;
+        const norm = normalizeDb(serverData);
+        lastUpdatedRef.current = norm.lastUpdatedAt;
+        setDb(norm);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(norm));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {
+        // Offline/fallback already handled by localStorage
+      })
+      .finally(() => {
+        if (active) setHydrated(true);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Multi-tab / Multi-device local realtime sync via BroadcastChannel & storage event
+  // Multi-device & multi-tab realtime sync (/api/db polling + Supabase Realtime + BroadcastChannel)
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
       channel = new BroadcastChannel(CHANNEL_NAME);
       channel.onmessage = (event) => {
         if (event.data?.type === "DB_SYNC" && event.data?.payload) {
-          setDb(event.data.payload as AppDatabase);
+          const norm = normalizeDb(event.data.payload as AppDatabase);
+          lastUpdatedRef.current = norm.lastUpdatedAt;
+          setDb(norm);
         }
       };
     }
@@ -302,17 +330,69 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY && e.newValue) {
         try {
-          setDb(JSON.parse(e.newValue) as AppDatabase);
+          const norm = normalizeDb(JSON.parse(e.newValue) as AppDatabase);
+          lastUpdatedRef.current = norm.lastUpdatedAt;
+          setDb(norm);
         } catch {
-          // ignore malformed storage
+          // ignore
         }
       }
     };
-
     window.addEventListener("storage", handleStorage);
+
+    // Poll shared server DB every 3s for cross-device sync
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || isSavingRef.current) return;
+      fetch("/api/db", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((serverData: AppDatabase | null) => {
+          if (!serverData || !Array.isArray(serverData.customers)) return;
+          if (serverData.lastUpdatedAt && serverData.lastUpdatedAt !== lastUpdatedRef.current) {
+            const norm = normalizeDb(serverData);
+            lastUpdatedRef.current = norm.lastUpdatedAt;
+            setDb(norm);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(norm));
+            } catch {
+              // ignore
+            }
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+
+    // Optional Supabase Realtime instant push subscription
+    let supaChannel: ReturnType<NonNullable<typeof supabase>["channel"]> | null = null;
+    if (isSupabaseConfigured && supabase) {
+      supaChannel = supabase
+        .channel("rajeem_app_state_realtime")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "app_state", filter: "id=eq.main" },
+          (payload) => {
+            const newRow = payload.new as { data?: AppDatabase } | undefined;
+            if (newRow?.data && newRow.data.lastUpdatedAt !== lastUpdatedRef.current) {
+              const norm = normalizeDb(newRow.data);
+              lastUpdatedRef.current = norm.lastUpdatedAt;
+              setDb(norm);
+              try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(norm));
+              } catch {
+                // ignore
+              }
+            }
+          }
+        )
+        .subscribe();
+    }
+
     return () => {
       channel?.close();
       window.removeEventListener("storage", handleStorage);
+      window.clearInterval(pollId);
+      if (supaChannel && supabase) {
+        supabase.removeChannel(supaChannel);
+      }
     };
   }, []);
 
@@ -331,6 +411,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...updater(prev),
         lastUpdatedAt: new Date().toISOString(),
       };
+      lastUpdatedRef.current = next.lastUpdatedAt;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
         if (typeof BroadcastChannel !== "undefined") {
@@ -341,6 +422,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore storage errors
       }
+
+      isSavingRef.current = true;
+      fetch("/api/db", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      })
+        .catch(() => {})
+        .finally(() => {
+          isSavingRef.current = false;
+        });
+
       return next;
     });
   }, []);

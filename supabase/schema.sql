@@ -143,5 +143,21 @@ BEGIN
 END;
 $$;
 
+-- جدول الحالة الموحدة للمزامنة اللحظية الفورية بين جميع الأجهزة
+CREATE TABLE IF NOT EXISTS app_state (
+  id TEXT PRIMARY KEY,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE app_state ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow full access to app_state" ON app_state;
+CREATE POLICY "Allow full access to app_state"
+  ON app_state
+  FOR ALL
+  USING (TRUE)
+  WITH CHECK (TRUE);
+
 -- تفعيل المزامنة اللحظية (Realtime) للجداول الأساسية
-ALTER PUBLICATION supabase_realtime ADD TABLE categories, meals, customers, subscriptions, subscription_quotas, meal_selections;
+ALTER PUBLICATION supabase_realtime ADD TABLE categories, meals, customers, subscriptions, subscription_quotas, meal_selections, app_state;
