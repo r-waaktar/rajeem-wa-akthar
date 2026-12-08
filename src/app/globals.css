@@ -11,6 +11,9 @@
 body {
   font-family: "Segoe UI", Tahoma, Arial, sans-serif;
   transition: background-color 0.2s ease, color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+  padding-top: env(safe-area-inset-top);
 }
 
 /* Warm Cream Theme */

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   ShieldCheck,
   Smartphone,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { TaxInvoiceModal, ReceiptVoucherModal } from "@/components/TaxInvoiceModal";
 import { PortalPaymentModal } from "@/components/PortalPaymentModal";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { useStore } from "@/lib/store";
 import {
   ComplaintType,
@@ -1427,6 +1429,17 @@ export default function CustomerPortalPage() {
           onClose={() => setViewVoucher(null)}
         />
       )}
+
+      <div className="max-w-5xl mx-auto px-4 pt-2 pb-24 md:pb-8 text-center text-xs text-slate-500 flex flex-wrap items-center justify-center gap-4">
+        <Link href="/privacy" className="hover:text-teal-700 font-semibold">
+          سياسة الخصوصية
+        </Link>
+        <Link href="/account-deletion" className="hover:text-rose-700 font-semibold">
+          طلب حذف الحساب والبيانات
+        </Link>
+      </div>
+
+      <MobileBottomNav mode="portal" />
     </div>
   );
 }

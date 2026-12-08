@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">رجيم وأكثر</string>
+    <string name="title_activity_main">رجيم وأكثر</string>
+    <string name="package_name">com.rajeemwaakthar.app</string>
+    <string name="custom_url_scheme">com.rajeemwaakthar.app</string>
+</resources>

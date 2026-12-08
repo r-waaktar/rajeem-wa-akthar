@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "المشتركين والاشتراكات", icon: Users, exact: true },
@@ -449,7 +450,7 @@ export function AdminShell({
         )}
 
         {/* Page Header + Body */}
-        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl font-extrabold text-slate-900">{title}</h1>
@@ -461,6 +462,8 @@ export function AdminShell({
           {children}
         </main>
       </div>
+
+      <MobileBottomNav mode="admin" />
     </div>
   );
 }

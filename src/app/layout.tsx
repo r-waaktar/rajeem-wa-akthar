@@ -1,11 +1,34 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { StoreProvider } from "@/lib/store";
+import { PwaRegister } from "@/components/PwaRegister";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: "#059669",
+};
 
 export const metadata: Metadata = {
   title: "رجيم وأكثر | نظام إدارة الاشتراكات والوجبات",
   description:
     "النظام المتكامل لإدارة اشتراكات مطعم رجيم وأكثر، حصص الوجبات، وبوابة العملاء.",
+  manifest: "/manifest.webmanifest",
+  applicationName: "رجيم وأكثر",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "رجيم وأكثر",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/icon-192.png",
+  },
 };
 
 export default function RootLayout({
@@ -16,6 +39,7 @@ export default function RootLayout({
   return (
     <html lang="ar" dir="rtl" className="h-full antialiased">
       <body className="min-h-full bg-slate-50 text-slate-900 font-sans">
+        <PwaRegister />
         <StoreProvider>{children}</StoreProvider>
       </body>
     </html>

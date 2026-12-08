@@ -10,6 +10,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 
 export default function HomePage() {
   const { db } = useStore();
@@ -128,6 +129,20 @@ export default function HomePage() {
           </div>
         </div>
       </main>
+
+      <footer className="border-t border-slate-200 bg-white/70 py-4 pb-24 md:pb-5 text-center text-xs text-slate-500">
+        <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-center gap-4">
+          <span>© 2026 {theme.storeTitle}</span>
+          <Link href="/privacy" className="hover:text-emerald-700 font-semibold">
+            سياسة الخصوصية
+          </Link>
+          <Link href="/account-deletion" className="hover:text-rose-700 font-semibold">
+            طلب حذف الحساب والبيانات
+          </Link>
+        </div>
+      </footer>
+
+      <MobileBottomNav mode="portal" />
     </div>
   );
 }
