@@ -39,12 +39,14 @@ export default function PromotionsPage() {
   );
 
   useEffect(() => {
-    const t = new Date().toISOString().slice(0, 10);
-    setTodayStr(t);
-    setStartDate(t);
-    const nextWeek = new Date();
-    nextWeek.setDate(nextWeek.getDate() + 7);
-    setEndDate(nextWeek.toISOString().slice(0, 10));
+    queueMicrotask(() => {
+      const t = new Date().toISOString().slice(0, 10);
+      setTodayStr(t);
+      setStartDate(t);
+      const nextWeek = new Date();
+      nextWeek.setDate(nextWeek.getDate() + 7);
+      setEndDate(nextWeek.toISOString().slice(0, 10));
+    });
   }, []);
 
   if (!permissions.managePromotions) {

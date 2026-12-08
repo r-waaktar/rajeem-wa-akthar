@@ -1,0 +1,997 @@
+import { DatabaseSync } from "node:sqlite";
+import fs from "fs";
+import path from "path";
+import { INITIAL_SEED } from "@/lib/seed";
+import type {
+  AppDatabase,
+  BusinessProfile,
+  Category,
+  Customer,
+  CustomerComplaint,
+  DirectSale,
+  Meal,
+  MealRequest,
+  MealSelection,
+  PaymentGatewaySettings,
+  Promotion,
+  ReceiptVoucher,
+  RenewalRequest,
+  StaffUser,
+  Subscription,
+  SubscriptionPackage,
+  SubscriptionQuota,
+  TaxInvoice,
+  ThemeSettings,
+} from "@/types/database";
+
+const DATA_DIR = path.join(process.cwd(), "data");
+const SQLITE_FILE = path.join(DATA_DIR, "rajeem.sqlite");
+const LEGACY_JSON_FILE = path.join(DATA_DIR, "rajeem-db.json");
+
+const globalForSqlite = globalThis as unknown as {
+  __rajeemSqliteDb?: DatabaseSync;
+  __rajeemSqliteInitialized?: boolean;
+};
+
+function getSqliteConnection(): DatabaseSync {
+  if (!globalForSqlite.__rajeemSqliteDb) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const db = new DatabaseSync(SQLITE_FILE);
+    // High-capacity, concurrent-safe, flexible SQLite configuration
+    db.exec(`
+      PRAGMA page_size = 8192;
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA foreign_keys = ON;
+      PRAGMA cache_size = -64000;
+      PRAGMA temp_store = MEMORY;
+      PRAGMA busy_timeout = 5000;
+    `);
+    globalForSqlite.__rajeemSqliteDb = db;
+  }
+  if (!globalForSqlite.__rajeemSqliteInitialized) {
+    initializeSchema(globalForSqlite.__rajeemSqliteDb);
+    seedIfEmpty(globalForSqlite.__rajeemSqliteDb);
+    globalForSqlite.__rajeemSqliteInitialized = true;
+  }
+  return globalForSqlite.__rajeemSqliteDb;
+}
+
+function initializeSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS meals (
+      id TEXT PRIMARY KEY,
+      category_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      default_weight_grams INTEGER NOT NULL DEFAULT 200,
+      direct_price REAL NOT NULL DEFAULT 35,
+      description TEXT,
+      image_url TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_meals_category ON meals(category_id);
+
+    CREATE TABLE IF NOT EXISTS customers (
+      id TEXT PRIMARY KEY,
+      full_name TEXT NOT NULL,
+      national_id TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      notes TEXT,
+      image_url TEXT,
+      extra_data TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+    CREATE INDEX IF NOT EXISTS idx_customers_national_id ON customers(national_id);
+    CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(full_name);
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id TEXT PRIMARY KEY,
+      customer_id TEXT NOT NULL,
+      package_name TEXT NOT NULL,
+      total_meals INTEGER NOT NULL,
+      duration_days INTEGER NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      total_amount REAL NOT NULL DEFAULT 0,
+      paid_amount REAL NOT NULL DEFAULT 0,
+      payment_status TEXT NOT NULL DEFAULT 'paid',
+      discount_amount REAL,
+      discount_label TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_customer ON subscriptions(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status);
+
+    CREATE TABLE IF NOT EXISTS subscription_quotas (
+      id TEXT PRIMARY KEY,
+      subscription_id TEXT NOT NULL,
+      meal_id TEXT NOT NULL,
+      allowed_count INTEGER NOT NULL DEFAULT 0,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      weight_grams INTEGER NOT NULL DEFAULT 200
+    );
+    CREATE INDEX IF NOT EXISTS idx_quotas_subscription ON subscription_quotas(subscription_id);
+    CREATE INDEX IF NOT EXISTS idx_quotas_meal ON subscription_quotas(meal_id);
+
+    CREATE TABLE IF NOT EXISTS meal_selections (
+      id TEXT PRIMARY KEY,
+      subscription_id TEXT NOT NULL,
+      meal_id TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      selected_at TEXT NOT NULL,
+      recorded_by TEXT NOT NULL,
+      notes TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_selections_subscription ON meal_selections(subscription_id);
+    CREATE INDEX IF NOT EXISTS idx_selections_selected_at ON meal_selections(selected_at);
+
+    CREATE TABLE IF NOT EXISTS subscription_packages (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      duration_days INTEGER NOT NULL,
+      total_meals INTEGER NOT NULL,
+      price REAL NOT NULL DEFAULT 0,
+      description TEXT NOT NULL DEFAULT '',
+      image_url TEXT,
+      default_quotas_json TEXT NOT NULL DEFAULT '[]',
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS meal_requests (
+      id TEXT PRIMARY KEY,
+      subscription_id TEXT NOT NULL,
+      customer_id TEXT NOT NULL,
+      meal_id TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requested_at TEXT NOT NULL,
+      resolved_at TEXT,
+      resolved_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_meal_requests_status ON meal_requests(status);
+    CREATE INDEX IF NOT EXISTS idx_meal_requests_customer ON meal_requests(customer_id);
+
+    CREATE TABLE IF NOT EXISTS renewal_requests (
+      id TEXT PRIMARY KEY,
+      customer_id TEXT NOT NULL,
+      package_id TEXT NOT NULL,
+      package_name TEXT NOT NULL,
+      price REAL NOT NULL DEFAULT 0,
+      duration_days INTEGER NOT NULL,
+      is_new_customer INTEGER NOT NULL DEFAULT 0,
+      new_customer_data_json TEXT,
+      online_payment_ref TEXT,
+      online_payment_method TEXT,
+      online_paid_amount REAL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requested_at TEXT NOT NULL,
+      resolved_at TEXT,
+      resolved_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_renewal_requests_status ON renewal_requests(status);
+    CREATE INDEX IF NOT EXISTS idx_renewal_requests_customer ON renewal_requests(customer_id);
+
+    CREATE TABLE IF NOT EXISTS complaints (
+      id TEXT PRIMARY KEY,
+      customer_id TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      type TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new',
+      staff_reply TEXT,
+      replied_by TEXT,
+      replied_at TEXT,
+      satisfaction_rating INTEGER,
+      satisfaction_comment TEXT,
+      rated_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaints_customer ON complaints(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
+
+    CREATE TABLE IF NOT EXISTS promotions (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      discount_percent REAL NOT NULL DEFAULT 0,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      description TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tax_invoices (
+      id TEXT PRIMARY KEY,
+      invoice_number TEXT NOT NULL,
+      sale_type TEXT,
+      subscription_id TEXT NOT NULL,
+      customer_id TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      package_name TEXT NOT NULL,
+      items_json TEXT,
+      subtotal REAL NOT NULL DEFAULT 0,
+      vat_amount REAL NOT NULL DEFAULT 0,
+      total_amount REAL NOT NULL DEFAULT 0,
+      discount_amount REAL,
+      discount_label TEXT,
+      paid_amount REAL NOT NULL DEFAULT 0,
+      remaining_amount REAL NOT NULL DEFAULT 0,
+      payment_status TEXT NOT NULL DEFAULT 'paid',
+      seller_name TEXT NOT NULL,
+      vat_number TEXT NOT NULL,
+      zatca_qr_base64 TEXT NOT NULL,
+      issued_at TEXT NOT NULL,
+      issued_by TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_invoices_customer ON tax_invoices(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_invoices_subscription ON tax_invoices(subscription_id);
+
+    CREATE TABLE IF NOT EXISTS receipt_vouchers (
+      id TEXT PRIMARY KEY,
+      voucher_number TEXT NOT NULL,
+      invoice_id TEXT,
+      subscription_id TEXT NOT NULL,
+      customer_id TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      amount REAL NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL,
+      notes TEXT,
+      issued_at TEXT NOT NULL,
+      received_by TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_vouchers_customer ON receipt_vouchers(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_vouchers_subscription ON receipt_vouchers(subscription_id);
+
+    CREATE TABLE IF NOT EXISTS direct_sales (
+      id TEXT PRIMARY KEY,
+      invoice_id TEXT NOT NULL,
+      sale_kind TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT,
+      staff_name TEXT,
+      items_json TEXT NOT NULL DEFAULT '[]',
+      total_amount REAL NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_direct_sales_created_at ON direct_sales(created_at);
+
+    CREATE TABLE IF NOT EXISTS staff_users (
+      id TEXT PRIMARY KEY,
+      full_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      role TEXT NOT NULL,
+      pin_code TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
+function seedIfEmpty(db: DatabaseSync): void {
+  const row = db.prepare("SELECT COUNT(*) as cnt FROM app_settings").get() as { cnt?: number } | undefined;
+  if ((row?.cnt ?? 0) > 0) return;
+
+  let seedData: AppDatabase = INITIAL_SEED;
+  if (fs.existsSync(LEGACY_JSON_FILE)) {
+    try {
+      const raw = fs.readFileSync(LEGACY_JSON_FILE, "utf8");
+      const parsed = JSON.parse(raw) as AppDatabase;
+      if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
+        seedData = {
+          ...INITIAL_SEED,
+          ...parsed,
+          lastUpdatedAt: parsed.lastUpdatedAt || new Date().toISOString(),
+        };
+      }
+    } catch {
+      // fallback to INITIAL_SEED
+    }
+  }
+
+  writeDatabaseToSqlite(db, seedData);
+}
+
+function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Clear and rewrite all relational tables atomically
+    db.exec(`
+      DELETE FROM meal_requests;
+      DELETE FROM renewal_requests;
+      DELETE FROM complaints;
+      DELETE FROM meal_selections;
+      DELETE FROM subscription_quotas;
+      DELETE FROM receipt_vouchers;
+      DELETE FROM tax_invoices;
+      DELETE FROM direct_sales;
+      DELETE FROM subscriptions;
+      DELETE FROM customers;
+      DELETE FROM subscription_packages;
+      DELETE FROM promotions;
+      DELETE FROM meals;
+      DELETE FROM categories;
+      DELETE FROM staff_users;
+    `);
+
+    const insertCat = db.prepare(
+      "INSERT INTO categories (id, name, sort_order, is_active, created_at) VALUES (?, ?, ?, ?, ?)"
+    );
+    for (const c of data.categories ?? []) {
+      insertCat.run(c.id, c.name, c.sortOrder ?? 0, c.isActive ? 1 : 0, c.createdAt ?? "");
+    }
+
+    const insertMeal = db.prepare(
+      "INSERT INTO meals (id, category_id, name, default_weight_grams, direct_price, description, image_url, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const m of data.meals ?? []) {
+      insertMeal.run(
+        m.id,
+        m.categoryId,
+        m.name,
+        m.defaultWeightGrams ?? 200,
+        m.directPrice ?? 35,
+        m.description ?? null,
+        m.imageUrl ?? null,
+        m.isActive ? 1 : 0,
+        m.createdAt ?? ""
+      );
+    }
+
+    const insertCustomer = db.prepare(
+      "INSERT INTO customers (id, full_name, national_id, phone, notes, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const c of data.customers ?? []) {
+      insertCustomer.run(
+        c.id,
+        c.fullName,
+        c.nationalId ?? "",
+        c.phone ?? "",
+        c.notes ?? null,
+        c.imageUrl ?? null,
+        c.createdAt ?? ""
+      );
+    }
+
+    const insertSub = db.prepare(
+      "INSERT INTO subscriptions (id, customer_id, package_name, total_meals, duration_days, start_date, end_date, status, total_amount, paid_amount, payment_status, discount_amount, discount_label, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const s of data.subscriptions ?? []) {
+      insertSub.run(
+        s.id,
+        s.customerId,
+        s.packageName,
+        s.totalMeals,
+        s.durationDays,
+        s.startDate,
+        s.endDate,
+        s.status,
+        s.totalAmount ?? 0,
+        s.paidAmount ?? 0,
+        s.paymentStatus ?? "paid",
+        s.discountAmount ?? null,
+        s.discountLabel ?? null,
+        s.createdBy ?? "",
+        s.createdAt ?? ""
+      );
+    }
+
+    const insertQuota = db.prepare(
+      "INSERT INTO subscription_quotas (id, subscription_id, meal_id, allowed_count, used_count, weight_grams) VALUES (?, ?, ?, ?, ?, ?)"
+    );
+    for (const q of data.quotas ?? []) {
+      insertQuota.run(
+        q.id,
+        q.subscriptionId,
+        q.mealId,
+        q.allowedCount ?? 0,
+        q.usedCount ?? 0,
+        q.weightGrams ?? 200
+      );
+    }
+
+    const insertSel = db.prepare(
+      "INSERT INTO meal_selections (id, subscription_id, meal_id, quantity, selected_at, recorded_by, notes) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const sel of data.selections ?? []) {
+      insertSel.run(
+        sel.id,
+        sel.subscriptionId,
+        sel.mealId,
+        sel.quantity ?? 1,
+        sel.selectedAt ?? "",
+        sel.recordedBy ?? "",
+        sel.notes ?? null
+      );
+    }
+
+    const insertPkg = db.prepare(
+      "INSERT INTO subscription_packages (id, name, duration_days, total_meals, price, description, image_url, default_quotas_json, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const p of data.packages ?? []) {
+      insertPkg.run(
+        p.id,
+        p.name,
+        p.durationDays,
+        p.totalMeals,
+        p.price ?? 0,
+        p.description ?? "",
+        p.imageUrl ?? null,
+        JSON.stringify(p.defaultQuotas ?? []),
+        p.isActive ? 1 : 0
+      );
+    }
+
+    const insertMealReq = db.prepare(
+      "INSERT INTO meal_requests (id, subscription_id, customer_id, meal_id, quantity, status, requested_at, resolved_at, resolved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const mr of data.mealRequests ?? []) {
+      insertMealReq.run(
+        mr.id,
+        mr.subscriptionId,
+        mr.customerId,
+        mr.mealId,
+        mr.quantity ?? 1,
+        mr.status,
+        mr.requestedAt ?? "",
+        mr.resolvedAt ?? null,
+        mr.resolvedBy ?? null
+      );
+    }
+
+    const insertRen = db.prepare(
+      "INSERT INTO renewal_requests (id, customer_id, package_id, package_name, price, duration_days, is_new_customer, new_customer_data_json, online_payment_ref, online_payment_method, online_paid_amount, status, requested_at, resolved_at, resolved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const r of data.renewalRequests ?? []) {
+      insertRen.run(
+        r.id,
+        r.customerId,
+        r.packageId,
+        r.packageName,
+        r.price ?? 0,
+        r.durationDays,
+        r.isNewCustomer ? 1 : 0,
+        r.newCustomerData ? JSON.stringify(r.newCustomerData) : null,
+        r.onlinePaymentRef ?? null,
+        r.onlinePaymentMethod ?? null,
+        r.onlinePaidAmount ?? null,
+        r.status,
+        r.requestedAt ?? "",
+        r.resolvedAt ?? null,
+        r.resolvedBy ?? null
+      );
+    }
+
+    const insertComp = db.prepare(
+      "INSERT INTO complaints (id, customer_id, customer_name, customer_phone, type, subject, message, status, staff_reply, replied_by, replied_at, satisfaction_rating, satisfaction_comment, rated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const cp of data.complaints ?? []) {
+      insertComp.run(
+        cp.id,
+        cp.customerId,
+        cp.customerName,
+        cp.customerPhone,
+        cp.type,
+        cp.subject,
+        cp.message,
+        cp.status,
+        cp.staffReply ?? null,
+        cp.repliedBy ?? null,
+        cp.repliedAt ?? null,
+        cp.satisfactionRating ?? null,
+        cp.satisfactionComment ?? null,
+        cp.ratedAt ?? null,
+        cp.createdAt ?? ""
+      );
+    }
+
+    const insertPromo = db.prepare(
+      "INSERT INTO promotions (id, title, discount_percent, start_date, end_date, description, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const pr of data.promotions ?? []) {
+      insertPromo.run(
+        pr.id,
+        pr.title,
+        pr.discountPercent ?? 0,
+        pr.startDate,
+        pr.endDate,
+        pr.description ?? null,
+        pr.isActive ? 1 : 0,
+        pr.createdAt ?? ""
+      );
+    }
+
+    const insertInv = db.prepare(
+      "INSERT INTO tax_invoices (id, invoice_number, sale_type, subscription_id, customer_id, customer_name, customer_phone, package_name, items_json, subtotal, vat_amount, total_amount, discount_amount, discount_label, paid_amount, remaining_amount, payment_status, seller_name, vat_number, zatca_qr_base64, issued_at, issued_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const inv of data.taxInvoices ?? []) {
+      insertInv.run(
+        inv.id,
+        inv.invoiceNumber,
+        inv.saleType ?? null,
+        inv.subscriptionId,
+        inv.customerId,
+        inv.customerName,
+        inv.customerPhone,
+        inv.packageName,
+        inv.items ? JSON.stringify(inv.items) : null,
+        inv.subtotal ?? 0,
+        inv.vatAmount ?? 0,
+        inv.totalAmount ?? 0,
+        inv.discountAmount ?? null,
+        inv.discountLabel ?? null,
+        inv.paidAmount ?? 0,
+        inv.remainingAmount ?? 0,
+        inv.paymentStatus,
+        inv.sellerName,
+        inv.vatNumber,
+        inv.zatcaQrBase64,
+        inv.issuedAt,
+        inv.issuedBy
+      );
+    }
+
+    const insertVoucher = db.prepare(
+      "INSERT INTO receipt_vouchers (id, voucher_number, invoice_id, subscription_id, customer_id, customer_name, amount, payment_method, notes, issued_at, received_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const v of data.receiptVouchers ?? []) {
+      insertVoucher.run(
+        v.id,
+        v.voucherNumber,
+        v.invoiceId ?? null,
+        v.subscriptionId,
+        v.customerId,
+        v.customerName,
+        v.amount ?? 0,
+        v.paymentMethod,
+        v.notes ?? null,
+        v.issuedAt,
+        v.receivedBy
+      );
+    }
+
+    const insertSale = db.prepare(
+      "INSERT INTO direct_sales (id, invoice_id, sale_kind, customer_name, customer_phone, staff_name, items_json, total_amount, payment_method, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const ds of data.directSales ?? []) {
+      insertSale.run(
+        ds.id,
+        ds.invoiceId,
+        ds.saleKind,
+        ds.customerName,
+        ds.customerPhone ?? null,
+        ds.staffName ?? null,
+        JSON.stringify(ds.items ?? []),
+        ds.totalAmount ?? 0,
+        ds.paymentMethod,
+        ds.createdBy,
+        ds.createdAt
+      );
+    }
+
+    const insertStaff = db.prepare(
+      "INSERT INTO staff_users (id, full_name, email, role, pin_code, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const st of data.staff ?? []) {
+      insertStaff.run(
+        st.id,
+        st.fullName,
+        st.email,
+        st.role,
+        st.pinCode,
+        st.isActive ? 1 : 0,
+        st.createdAt ?? ""
+      );
+    }
+
+    const now = data.lastUpdatedAt || new Date().toISOString();
+    const upsertSetting = db.prepare(
+      "INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at"
+    );
+    upsertSetting.run("businessProfile", JSON.stringify(data.businessProfile ?? INITIAL_SEED.businessProfile), now);
+    upsertSetting.run("paymentGateway", JSON.stringify(data.paymentGateway ?? INITIAL_SEED.paymentGateway), now);
+    upsertSetting.run("themeSettings", JSON.stringify(data.themeSettings ?? INITIAL_SEED.themeSettings), now);
+    upsertSetting.run("restaurantWhatsapp", JSON.stringify(data.restaurantWhatsapp ?? INITIAL_SEED.restaurantWhatsapp), now);
+    upsertSetting.run("lastUpdatedAt", JSON.stringify(now), now);
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+export function readFullDatabase(): AppDatabase {
+  const db = getSqliteConnection();
+
+  const categories = db.prepare("SELECT * FROM categories ORDER BY sort_order ASC, created_at ASC").all().map((r): Category => ({
+    id: String(r.id),
+    name: String(r.name),
+    sortOrder: Number(r.sort_order),
+    isActive: Boolean(r.is_active),
+    createdAt: String(r.created_at),
+  }));
+
+  const meals = db.prepare("SELECT * FROM meals ORDER BY created_at ASC").all().map((r): Meal => ({
+    id: String(r.id),
+    categoryId: String(r.category_id),
+    name: String(r.name),
+    defaultWeightGrams: Number(r.default_weight_grams),
+    directPrice: Number(r.direct_price),
+    description: r.description ? String(r.description) : undefined,
+    imageUrl: r.image_url ? String(r.image_url) : undefined,
+    isActive: Boolean(r.is_active),
+    createdAt: String(r.created_at),
+  }));
+
+  const customers = db.prepare("SELECT * FROM customers ORDER BY created_at DESC").all().map((r): Customer => ({
+    id: String(r.id),
+    fullName: String(r.full_name),
+    nationalId: String(r.national_id ?? ""),
+    phone: String(r.phone ?? ""),
+    notes: r.notes ? String(r.notes) : undefined,
+    imageUrl: r.image_url ? String(r.image_url) : undefined,
+    createdAt: String(r.created_at),
+  }));
+
+  const subscriptions = db.prepare("SELECT * FROM subscriptions ORDER BY created_at DESC").all().map((r): Subscription => ({
+    id: String(r.id),
+    customerId: String(r.customer_id),
+    packageName: String(r.package_name),
+    totalMeals: Number(r.total_meals),
+    durationDays: Number(r.duration_days),
+    startDate: String(r.start_date),
+    endDate: String(r.end_date),
+    status: String(r.status) as Subscription["status"],
+    totalAmount: Number(r.total_amount),
+    paidAmount: Number(r.paid_amount),
+    paymentStatus: String(r.payment_status) as Subscription["paymentStatus"],
+    discountAmount: r.discount_amount != null ? Number(r.discount_amount) : undefined,
+    discountLabel: r.discount_label ? String(r.discount_label) : undefined,
+    createdBy: String(r.created_by),
+    createdAt: String(r.created_at),
+  }));
+
+  const quotas = db.prepare("SELECT * FROM subscription_quotas").all().map((r): SubscriptionQuota => ({
+    id: String(r.id),
+    subscriptionId: String(r.subscription_id),
+    mealId: String(r.meal_id),
+    allowedCount: Number(r.allowed_count),
+    usedCount: Number(r.used_count),
+    weightGrams: Number(r.weight_grams),
+  }));
+
+  const selections = db.prepare("SELECT * FROM meal_selections ORDER BY selected_at DESC").all().map((r): MealSelection => ({
+    id: String(r.id),
+    subscriptionId: String(r.subscription_id),
+    mealId: String(r.meal_id),
+    quantity: Number(r.quantity),
+    selectedAt: String(r.selected_at),
+    recordedBy: String(r.recorded_by),
+    notes: r.notes ? String(r.notes) : undefined,
+  }));
+
+  const packages = db.prepare("SELECT * FROM subscription_packages").all().map((r): SubscriptionPackage => ({
+    id: String(r.id),
+    name: String(r.name),
+    durationDays: Number(r.duration_days),
+    totalMeals: Number(r.total_meals),
+    price: Number(r.price),
+    description: String(r.description ?? ""),
+    imageUrl: r.image_url ? String(r.image_url) : undefined,
+    defaultQuotas: JSON.parse(String(r.default_quotas_json || "[]")),
+    isActive: Boolean(r.is_active),
+  }));
+
+  const mealRequests = db.prepare("SELECT * FROM meal_requests ORDER BY requested_at DESC").all().map((r): MealRequest => ({
+    id: String(r.id),
+    subscriptionId: String(r.subscription_id),
+    customerId: String(r.customer_id),
+    mealId: String(r.meal_id),
+    quantity: Number(r.quantity),
+    status: String(r.status) as MealRequest["status"],
+    requestedAt: String(r.requested_at),
+    resolvedAt: r.resolved_at ? String(r.resolved_at) : undefined,
+    resolvedBy: r.resolved_by ? String(r.resolved_by) : undefined,
+  }));
+
+  const renewalRequests = db.prepare("SELECT * FROM renewal_requests ORDER BY requested_at DESC").all().map((r): RenewalRequest => ({
+    id: String(r.id),
+    customerId: String(r.customer_id),
+    packageId: String(r.package_id),
+    packageName: String(r.package_name),
+    price: Number(r.price),
+    durationDays: Number(r.duration_days),
+    isNewCustomer: Boolean(r.is_new_customer),
+    newCustomerData: r.new_customer_data_json ? JSON.parse(String(r.new_customer_data_json)) : undefined,
+    onlinePaymentRef: r.online_payment_ref ? String(r.online_payment_ref) : undefined,
+    onlinePaymentMethod: r.online_payment_method ? String(r.online_payment_method) : undefined,
+    onlinePaidAmount: r.online_paid_amount != null ? Number(r.online_paid_amount) : undefined,
+    status: String(r.status) as RenewalRequest["status"],
+    requestedAt: String(r.requested_at),
+    resolvedAt: r.resolved_at ? String(r.resolved_at) : undefined,
+    resolvedBy: r.resolved_by ? String(r.resolved_by) : undefined,
+  }));
+
+  const complaints = db.prepare("SELECT * FROM complaints ORDER BY created_at DESC").all().map((r): CustomerComplaint => ({
+    id: String(r.id),
+    customerId: String(r.customer_id),
+    customerName: String(r.customer_name),
+    customerPhone: String(r.customer_phone),
+    type: String(r.type) as CustomerComplaint["type"],
+    subject: String(r.subject),
+    message: String(r.message),
+    status: String(r.status) as CustomerComplaint["status"],
+    staffReply: r.staff_reply ? String(r.staff_reply) : undefined,
+    repliedBy: r.replied_by ? String(r.replied_by) : undefined,
+    repliedAt: r.replied_at ? String(r.replied_at) : undefined,
+    satisfactionRating: r.satisfaction_rating != null ? Number(r.satisfaction_rating) : undefined,
+    satisfactionComment: r.satisfaction_comment ? String(r.satisfaction_comment) : undefined,
+    ratedAt: r.rated_at ? String(r.rated_at) : undefined,
+    createdAt: String(r.created_at),
+  }));
+
+  const promotions = db.prepare("SELECT * FROM promotions ORDER BY created_at DESC").all().map((r): Promotion => ({
+    id: String(r.id),
+    title: String(r.title),
+    discountPercent: Number(r.discount_percent),
+    startDate: String(r.start_date),
+    endDate: String(r.end_date),
+    description: r.description ? String(r.description) : undefined,
+    isActive: Boolean(r.is_active),
+    createdAt: String(r.created_at),
+  }));
+
+  const taxInvoices = db.prepare("SELECT * FROM tax_invoices ORDER BY issued_at DESC").all().map((r): TaxInvoice => ({
+    id: String(r.id),
+    invoiceNumber: String(r.invoice_number),
+    saleType: r.sale_type ? (String(r.sale_type) as TaxInvoice["saleType"]) : undefined,
+    subscriptionId: String(r.subscription_id),
+    customerId: String(r.customer_id),
+    customerName: String(r.customer_name),
+    customerPhone: String(r.customer_phone),
+    packageName: String(r.package_name),
+    items: r.items_json ? JSON.parse(String(r.items_json)) : undefined,
+    subtotal: Number(r.subtotal),
+    vatAmount: Number(r.vat_amount),
+    totalAmount: Number(r.total_amount),
+    discountAmount: r.discount_amount != null ? Number(r.discount_amount) : undefined,
+    discountLabel: r.discount_label ? String(r.discount_label) : undefined,
+    paidAmount: Number(r.paid_amount),
+    remainingAmount: Number(r.remaining_amount),
+    paymentStatus: String(r.payment_status) as TaxInvoice["paymentStatus"],
+    sellerName: String(r.seller_name),
+    vatNumber: String(r.vat_number),
+    zatcaQrBase64: String(r.zatca_qr_base64),
+    issuedAt: String(r.issued_at),
+    issuedBy: String(r.issued_by),
+  }));
+
+  const receiptVouchers = db.prepare("SELECT * FROM receipt_vouchers ORDER BY issued_at DESC").all().map((r): ReceiptVoucher => ({
+    id: String(r.id),
+    voucherNumber: String(r.voucher_number),
+    invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
+    subscriptionId: String(r.subscription_id),
+    customerId: String(r.customer_id),
+    customerName: String(r.customer_name),
+    amount: Number(r.amount),
+    paymentMethod: String(r.payment_method) as ReceiptVoucher["paymentMethod"],
+    notes: r.notes ? String(r.notes) : undefined,
+    issuedAt: String(r.issued_at),
+    receivedBy: String(r.received_by),
+  }));
+
+  const directSales = db.prepare("SELECT * FROM direct_sales ORDER BY created_at DESC").all().map((r): DirectSale => ({
+    id: String(r.id),
+    invoiceId: String(r.invoice_id),
+    saleKind: String(r.sale_kind) as DirectSale["saleKind"],
+    customerName: String(r.customer_name),
+    customerPhone: r.customer_phone ? String(r.customer_phone) : undefined,
+    staffName: r.staff_name ? String(r.staff_name) : undefined,
+    items: JSON.parse(String(r.items_json || "[]")),
+    totalAmount: Number(r.total_amount),
+    paymentMethod: String(r.payment_method) as DirectSale["paymentMethod"],
+    createdBy: String(r.created_by),
+    createdAt: String(r.created_at),
+  }));
+
+  const staff = db.prepare("SELECT * FROM staff_users ORDER BY created_at ASC").all().map((r): StaffUser => ({
+    id: String(r.id),
+    fullName: String(r.full_name),
+    email: String(r.email),
+    role: String(r.role) as StaffUser["role"],
+    pinCode: String(r.pin_code),
+    isActive: Boolean(r.is_active),
+    createdAt: String(r.created_at),
+  }));
+
+  const settingsRows = db.prepare("SELECT key, value_json FROM app_settings").all();
+  const settingsMap = new Map<string, unknown>();
+  for (const row of settingsRows) {
+    try {
+      settingsMap.set(String(row.key), JSON.parse(String(row.value_json)));
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    categories,
+    meals,
+    customers,
+    subscriptions,
+    quotas,
+    selections,
+    mealRequests,
+    renewalRequests,
+    complaints,
+    promotions,
+    taxInvoices,
+    receiptVouchers,
+    directSales,
+    packages,
+    staff,
+    businessProfile: (settingsMap.get("businessProfile") as BusinessProfile) ?? INITIAL_SEED.businessProfile,
+    paymentGateway: (settingsMap.get("paymentGateway") as PaymentGatewaySettings) ?? INITIAL_SEED.paymentGateway,
+    themeSettings: (settingsMap.get("themeSettings") as ThemeSettings) ?? INITIAL_SEED.themeSettings,
+    restaurantWhatsapp: (settingsMap.get("restaurantWhatsapp") as string) ?? INITIAL_SEED.restaurantWhatsapp,
+    lastUpdatedAt: (settingsMap.get("lastUpdatedAt") as string) ?? new Date().toISOString(),
+  };
+}
+
+function mergeConcurrentRecords<T extends { id: string }>(
+  serverList: T[],
+  clientList: T[],
+  getTimestamp: (item: T) => string | undefined,
+  baseUpdatedAt: string
+): T[] {
+  const clientIds = new Set(clientList.map((item) => item.id));
+  const newerFromServer = serverList.filter((item) => {
+    if (clientIds.has(item.id)) return false;
+    const ts = getTimestamp(item);
+    return Boolean(ts && ts > baseUpdatedAt);
+  });
+  return [...newerFromServer, ...clientList];
+}
+
+export function saveFullDatabase(incoming: AppDatabase, clientBaseUpdatedAt?: string): AppDatabase {
+  const db = getSqliteConnection();
+  let toWrite: AppDatabase = {
+    ...incoming,
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
+  if (clientBaseUpdatedAt) {
+    const currentServer = readFullDatabase();
+    if (currentServer.lastUpdatedAt > clientBaseUpdatedAt) {
+      // Preserve any records added by another concurrent user (e.g. subscriber portal vs restaurant admin)
+      const mergedCustomers = mergeConcurrentRecords(
+        currentServer.customers,
+        incoming.customers,
+        (c) => c.createdAt,
+        clientBaseUpdatedAt
+      );
+      const mergedSubs = mergeConcurrentRecords(
+        currentServer.subscriptions,
+        incoming.subscriptions,
+        (s) => s.createdAt,
+        clientBaseUpdatedAt
+      );
+      const mergedSubIds = new Set(mergedSubs.map((s) => s.id));
+      const clientQuotaIds = new Set(incoming.quotas.map((q) => q.id));
+      const extraQuotas = currentServer.quotas.filter(
+        (q) => !clientQuotaIds.has(q.id) && mergedSubIds.has(q.subscriptionId)
+      );
+
+      toWrite = {
+        ...incoming,
+        customers: mergedCustomers,
+        subscriptions: mergedSubs,
+        quotas: [...incoming.quotas, ...extraQuotas],
+        renewalRequests: mergeConcurrentRecords(
+          currentServer.renewalRequests,
+          incoming.renewalRequests ?? [],
+          (r) => r.requestedAt,
+          clientBaseUpdatedAt
+        ),
+        mealRequests: mergeConcurrentRecords(
+          currentServer.mealRequests,
+          incoming.mealRequests ?? [],
+          (m) => m.requestedAt,
+          clientBaseUpdatedAt
+        ),
+        complaints: mergeConcurrentRecords(
+          currentServer.complaints,
+          incoming.complaints ?? [],
+          (c) => c.createdAt,
+          clientBaseUpdatedAt
+        ),
+        selections: mergeConcurrentRecords(
+          currentServer.selections,
+          incoming.selections ?? [],
+          (s) => s.selectedAt,
+          clientBaseUpdatedAt
+        ),
+        taxInvoices: mergeConcurrentRecords(
+          currentServer.taxInvoices,
+          incoming.taxInvoices ?? [],
+          (i) => i.issuedAt,
+          clientBaseUpdatedAt
+        ),
+        receiptVouchers: mergeConcurrentRecords(
+          currentServer.receiptVouchers,
+          incoming.receiptVouchers ?? [],
+          (v) => v.issuedAt,
+          clientBaseUpdatedAt
+        ),
+        directSales: mergeConcurrentRecords(
+          currentServer.directSales,
+          incoming.directSales ?? [],
+          (d) => d.createdAt,
+          clientBaseUpdatedAt
+        ),
+        lastUpdatedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  writeDatabaseToSqlite(db, toWrite);
+  return toWrite;
+}
+
+export function getDatabaseStats(): {
+  engine: string;
+  dbPath: string;
+  customersCount: number;
+  subscriptionsCount: number;
+  activeSubscriptionsCount: number;
+  pendingRenewalsCount: number;
+  dbSizeBytes: number;
+} {
+  const db = getSqliteConnection();
+  const customersCount = Number((db.prepare("SELECT COUNT(*) as c FROM customers").get() as { c: number }).c);
+  const subscriptionsCount = Number((db.prepare("SELECT COUNT(*) as c FROM subscriptions").get() as { c: number }).c);
+  const activeSubscriptionsCount = Number(
+    (db.prepare("SELECT COUNT(*) as c FROM subscriptions WHERE status = 'active'").get() as { c: number }).c
+  );
+  const pendingRenewalsCount = Number(
+    (db.prepare("SELECT COUNT(*) as c FROM renewal_requests WHERE status = 'pending'").get() as { c: number }).c
+  );
+  let dbSizeBytes = 0;
+  try {
+    dbSizeBytes = fs.statSync(SQLITE_FILE).size;
+  } catch {
+    // ignore
+  }
+  return {
+    engine: "sqlite-wal",
+    dbPath: SQLITE_FILE,
+    customersCount,
+    subscriptionsCount,
+    activeSubscriptionsCount,
+    pendingRenewalsCount,
+    dbSizeBytes,
+  };
+}

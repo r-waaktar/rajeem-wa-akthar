@@ -53,10 +53,12 @@ export default function NewSubscriptionPage() {
   const [todayStr, setTodayStr] = useState("2026-12-07");
 
   useEffect(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    setTodayStr(todayIso);
-    setStartDate(todayIso);
-    setEndDate(addDays(todayIso, 20));
+    queueMicrotask(() => {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      setTodayStr(todayIso);
+      setStartDate(todayIso);
+      setEndDate(addDays(todayIso, 20));
+    });
   }, []);
 
   // Meal quotas map: mealId -> { enabled, allowedCount, weightGrams }

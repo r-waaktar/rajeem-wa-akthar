@@ -41,13 +41,15 @@ export default function FinancePage() {
   const [selectedYear, setSelectedYear] = useState("2026");
 
   useEffect(() => {
-    const now = new Date();
-    const y = String(now.getFullYear());
-    const m = `${y}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const d = now.toISOString().slice(0, 10);
-    setSelectedDay(d);
-    setSelectedMonth(m);
-    setSelectedYear(y);
+    queueMicrotask(() => {
+      const now = new Date();
+      const y = String(now.getFullYear());
+      const m = `${y}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const d = now.toISOString().slice(0, 10);
+      setSelectedDay(d);
+      setSelectedMonth(m);
+      setSelectedYear(y);
+    });
   }, []);
 
   const [activeInvoice, setActiveInvoice] = useState<TaxInvoice | null>(null);

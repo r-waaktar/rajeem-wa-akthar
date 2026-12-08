@@ -257,49 +257,76 @@ function normalizeDb(parsed: Partial<AppDatabase>): AppDatabase {
   };
 }
 
+function safeLocalStorageSet(data: AppDatabase): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // If localStorage quota is exceeded (e.g. large base64 images), store a lightweight copy without imageUrl
+    try {
+      const compact: AppDatabase = {
+        ...data,
+        customers: data.customers.map((c) => ({ ...c, imageUrl: undefined })),
+        meals: data.meals.map((m) => ({ ...m, imageUrl: undefined })),
+        packages: data.packages.map((p) => ({ ...p, imageUrl: undefined })),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+    } catch {
+      // ignore if storage is completely unavailable
+    }
+  }
+}
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<AppDatabase>(INITIAL_SEED);
   const [hydrated, setHydrated] = useState(false);
   const [activeStaffId, setActiveStaffIdState] = useState<string>(INITIAL_SEED.staff[0].id);
   const [staffAuthenticated, setStaffAuthenticated] = useState<boolean>(false);
+  const dbRef = useRef<AppDatabase>(INITIAL_SEED);
   const lastUpdatedRef = useRef<string>(INITIAL_SEED.lastUpdatedAt);
-  const isSavingRef = useRef<boolean>(false);
+  const pendingSavesRef = useRef<number>(0);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const applyExternalDb = useCallback((incoming: AppDatabase) => {
+    const norm = normalizeDb(incoming);
+    dbRef.current = norm;
+    lastUpdatedRef.current = norm.lastUpdatedAt;
+    setDb(norm);
+    safeLocalStorageSet(norm);
+  }, []);
 
   // Load initial state from shared server database (/api/db) with localStorage fallback
   useEffect(() => {
     let active = true;
 
-    try {
-      const savedStaff = localStorage.getItem(STAFF_SESSION_KEY);
-      if (savedStaff) setActiveStaffIdState(savedStaff);
-      const savedAuth = sessionStorage.getItem(STAFF_AUTH_KEY);
-      if (savedAuth === "true") setStaffAuthenticated(true);
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const savedStaff = localStorage.getItem(STAFF_SESSION_KEY);
+        if (savedStaff) setActiveStaffIdState(savedStaff);
+        const savedAuth = sessionStorage.getItem(STAFF_AUTH_KEY);
+        if (savedAuth === "true") setStaffAuthenticated(true);
 
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as AppDatabase;
-        if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
-          const norm = normalizeDb(parsed);
-          lastUpdatedRef.current = norm.lastUpdatedAt;
-          setDb(norm);
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as AppDatabase;
+          if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
+            const norm = normalizeDb(parsed);
+            dbRef.current = norm;
+            lastUpdatedRef.current = norm.lastUpdatedAt;
+            setDb(norm);
+          }
         }
+      } catch {
+        // ignore local cache read errors
       }
-    } catch {
-      // ignore local cache read errors
-    }
+    });
 
     fetch("/api/db", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((serverData: AppDatabase | null) => {
         if (!active || !serverData || !Array.isArray(serverData.customers)) return;
-        const norm = normalizeDb(serverData);
-        lastUpdatedRef.current = norm.lastUpdatedAt;
-        setDb(norm);
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(norm));
-        } catch {
-          // ignore
-        }
+        if (pendingSavesRef.current > 0) return;
+        applyExternalDb(serverData);
       })
       .catch(() => {
         // Offline/fallback already handled by localStorage
@@ -311,7 +338,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyExternalDb]);
 
   // Multi-device & multi-tab realtime sync (/api/db polling + Supabase Realtime + BroadcastChannel)
   useEffect(() => {
@@ -320,19 +347,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       channel = new BroadcastChannel(CHANNEL_NAME);
       channel.onmessage = (event) => {
         if (event.data?.type === "DB_SYNC" && event.data?.payload) {
-          const norm = normalizeDb(event.data.payload as AppDatabase);
-          lastUpdatedRef.current = norm.lastUpdatedAt;
-          setDb(norm);
+          if (pendingSavesRef.current > 0) return;
+          applyExternalDb(event.data.payload as AppDatabase);
         }
       };
     }
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY && e.newValue) {
+      if (e.key === STORAGE_KEY && e.newValue && pendingSavesRef.current === 0) {
         try {
-          const norm = normalizeDb(JSON.parse(e.newValue) as AppDatabase);
-          lastUpdatedRef.current = norm.lastUpdatedAt;
-          setDb(norm);
+          applyExternalDb(JSON.parse(e.newValue) as AppDatabase);
         } catch {
           // ignore
         }
@@ -340,26 +364,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("storage", handleStorage);
 
-    // Poll shared server DB every 3s for cross-device sync
-    const pollId = window.setInterval(() => {
-      if (document.visibilityState !== "visible" || isSavingRef.current) return;
+    const syncFromServer = () => {
+      if (document.visibilityState !== "visible" || pendingSavesRef.current > 0) return;
       fetch("/api/db", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((serverData: AppDatabase | null) => {
           if (!serverData || !Array.isArray(serverData.customers)) return;
+          if (pendingSavesRef.current > 0) return;
           if (serverData.lastUpdatedAt && serverData.lastUpdatedAt !== lastUpdatedRef.current) {
-            const norm = normalizeDb(serverData);
-            lastUpdatedRef.current = norm.lastUpdatedAt;
-            setDb(norm);
-            try {
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(norm));
-            } catch {
-              // ignore
-            }
+            applyExternalDb(serverData);
           }
         })
         .catch(() => {});
-    }, 3000);
+    };
+
+    // Poll shared server DB every 3s for cross-device sync and on tab focus
+    const pollId = window.setInterval(syncFromServer, 3000);
+    window.addEventListener("focus", syncFromServer);
 
     // Optional Supabase Realtime instant push subscription
     let supaChannel: ReturnType<NonNullable<typeof supabase>["channel"]> | null = null;
@@ -371,15 +392,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           { event: "*", schema: "public", table: "app_state", filter: "id=eq.main" },
           (payload) => {
             const newRow = payload.new as { data?: AppDatabase } | undefined;
-            if (newRow?.data && newRow.data.lastUpdatedAt !== lastUpdatedRef.current) {
-              const norm = normalizeDb(newRow.data);
-              lastUpdatedRef.current = norm.lastUpdatedAt;
-              setDb(norm);
-              try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(norm));
-              } catch {
-                // ignore
-              }
+            if (
+              pendingSavesRef.current === 0 &&
+              newRow?.data &&
+              newRow.data.lastUpdatedAt !== lastUpdatedRef.current
+            ) {
+              applyExternalDb(newRow.data);
             }
           }
         )
@@ -389,12 +407,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       channel?.close();
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", syncFromServer);
       window.clearInterval(pollId);
       if (supaChannel && supabase) {
         supabase.removeChannel(supaChannel);
       }
     };
-  }, []);
+  }, [applyExternalDb]);
 
   // Apply theme settings to document root
   useEffect(() => {
@@ -405,38 +424,60 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute("data-theme-preset", theme.preset || "emerald");
   }, [db.themeSettings]);
 
-  const commitDb = useCallback((updater: (prev: AppDatabase) => AppDatabase) => {
-    setDb((prev) => {
-      const next = {
-        ...updater(prev),
+  const commitDb = useCallback(
+    (updater: (prev: AppDatabase) => AppDatabase) => {
+      const baseUpdatedAt = dbRef.current.lastUpdatedAt;
+      const next: AppDatabase = {
+        ...updater(dbRef.current),
         lastUpdatedAt: new Date().toISOString(),
       };
+
+      dbRef.current = next;
       lastUpdatedRef.current = next.lastUpdatedAt;
+      setDb(next);
+
+      safeLocalStorageSet(next);
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
         if (typeof BroadcastChannel !== "undefined") {
           const channel = new BroadcastChannel(CHANNEL_NAME);
           channel.postMessage({ type: "DB_SYNC", payload: next });
           channel.close();
         }
       } catch {
-        // ignore storage errors
+        // ignore BroadcastChannel errors
       }
 
-      isSavingRef.current = true;
-      fetch("/api/db", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(next),
-      })
-        .catch(() => {})
+      pendingSavesRef.current += 1;
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          const res = await fetch("/api/db", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            keepalive: true,
+            body: JSON.stringify({ ...next, clientBaseUpdatedAt: baseUpdatedAt }),
+          });
+          if (!res.ok) {
+            console.error("[StoreProvider] Failed to persist DB:", res.status);
+            return;
+          }
+          const result = (await res.json()) as {
+            ok?: boolean;
+            lastUpdatedAt?: string;
+            db?: AppDatabase;
+          };
+          if (result?.ok && result.db && pendingSavesRef.current === 1) {
+            applyExternalDb(result.db);
+          }
+        })
+        .catch((err) => {
+          console.error("[StoreProvider] Network error persisting DB:", err);
+        })
         .finally(() => {
-          isSavingRef.current = false;
+          pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
         });
-
-      return next;
-    });
-  }, []);
+    },
+    [applyExternalDb]
+  );
 
   const activeStaff = useMemo(() => {
     return db.staff.find((s) => s.id === activeStaffId && s.isActive) ?? db.staff[0];

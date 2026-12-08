@@ -1,147 +1,248 @@
 -- ============================================================================
--- مخطط قاعدة بيانات تطبيق مطعم «رجيم وأكثر» - الإصدار الأول (Supabase / PostgreSQL)
+-- مخطط قاعدة بيانات تطبيق مطعم «رجيم وأكثر» - الإصدار الكامل المرن (Supabase / PostgreSQL)
+-- يدعم سعة عالية، فهارس متعددة، مرونة JSONB، ومزامنة لحظية بين صفحة المشترك وصفحة المطعم
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. تصنيفات الوجبات (مرنة وقابلة للإضافة والتعديل من لوحة التحكم)
+-- 1. تصنيفات الوجبات
 CREATE TABLE IF NOT EXISTS categories (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name TEXT NOT NULL UNIQUE,
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. الوجبات (مرتبطة بالتصنيف مع الوزن الافتراضي بالجرام)
+-- 2. الوجبات
 CREATE TABLE IF NOT EXISTS meals (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  category_id UUID NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+  id TEXT PRIMARY KEY,
+  category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
   name TEXT NOT NULL,
   default_weight_grams INTEGER NOT NULL DEFAULT 200 CHECK (default_weight_grams > 0),
+  direct_price NUMERIC(10, 2) NOT NULL DEFAULT 35,
   description TEXT,
+  image_url TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_meals_category ON meals(category_id);
 
--- 3. العملاء / المشتركون
+-- 3. العملاء / المشتركون (مع حقل مرن extra_data للبيانات المستقبلية)
 CREATE TABLE IF NOT EXISTS customers (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY,
   full_name TEXT NOT NULL,
-  national_id TEXT UNIQUE,
-  phone TEXT NOT NULL UNIQUE,
+  national_id TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
   notes TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT customer_identifier_check CHECK (national_id IS NOT NULL OR phone IS NOT NULL)
+  image_url TEXT,
+  extra_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+CREATE INDEX IF NOT EXISTS idx_customers_national_id ON customers(national_id);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(full_name);
 
 -- 4. الاشتراكات (الحالية والسابقة)
 CREATE TABLE IF NOT EXISTS subscriptions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
   package_name TEXT NOT NULL DEFAULT 'اشتراك مخصص',
   total_meals INTEGER NOT NULL CHECK (total_meals > 0),
   duration_days INTEGER NOT NULL CHECK (duration_days > 0),
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'paused')),
-  created_by TEXT,
+  total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  paid_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  payment_status TEXT NOT NULL DEFAULT 'paid' CHECK (payment_status IN ('paid', 'partial', 'unpaid')),
+  discount_amount NUMERIC(10, 2),
+  discount_label TEXT,
+  created_by TEXT NOT NULL DEFAULT 'النظام',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_subscriptions_customer ON subscriptions(customer_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status);
 
--- 5. حصص الوجبات المسموحة لكل اشتراك (قلب نظام التحكم بالوجبات)
+-- 5. حصص الوجبات المسموحة لكل اشتراك
 CREATE TABLE IF NOT EXISTS subscription_quotas (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  subscription_id UUID NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-  meal_id UUID NOT NULL REFERENCES meals(id) ON DELETE RESTRICT,
+  id TEXT PRIMARY KEY,
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  meal_id TEXT NOT NULL REFERENCES meals(id) ON DELETE RESTRICT,
   allowed_count INTEGER NOT NULL CHECK (allowed_count >= 0),
   used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0),
   weight_grams INTEGER NOT NULL DEFAULT 200 CHECK (weight_grams > 0),
-  CONSTRAINT quota_not_exceeded CHECK (used_count <= allowed_count),
-  UNIQUE (subscription_id, meal_id)
+  CONSTRAINT quota_not_exceeded CHECK (used_count <= allowed_count)
 );
+CREATE INDEX IF NOT EXISTS idx_quotas_subscription ON subscription_quotas(subscription_id);
+CREATE INDEX IF NOT EXISTS idx_quotas_meal ON subscription_quotas(meal_id);
 
 -- 6. سجل الوجبات المختارة / المصروفة
 CREATE TABLE IF NOT EXISTS meal_selections (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  subscription_id UUID NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-  meal_id UUID NOT NULL REFERENCES meals(id) ON DELETE RESTRICT,
+  id TEXT PRIMARY KEY,
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  meal_id TEXT NOT NULL REFERENCES meals(id) ON DELETE RESTRICT,
   quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
   selected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   recorded_by TEXT NOT NULL DEFAULT 'النظام',
   notes TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_selections_subscription ON meal_selections(subscription_id);
 
--- 7. الباقات الجاهزة (لتسهيل تجديد الاشتراك من تطبيق العملاء)
+-- 7. الباقات الجاهزة
 CREATE TABLE IF NOT EXISTS subscription_packages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   duration_days INTEGER NOT NULL CHECK (duration_days > 0),
   total_meals INTEGER NOT NULL CHECK (total_meals > 0),
   price NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  image_url TEXT,
+  default_quotas JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- 8. طلبات الوجبات من بوابة المشترك
+CREATE TABLE IF NOT EXISTS meal_requests (
+  id TEXT PRIMARY KEY,
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  meal_id TEXT NOT NULL REFERENCES meals(id) ON DELETE RESTRICT,
+  quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ,
+  resolved_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_meal_requests_status ON meal_requests(status);
+
+-- 9. طلبات التسجيل والتجديد من بوابة المشترك
+CREATE TABLE IF NOT EXISTS renewal_requests (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  package_id TEXT NOT NULL,
+  package_name TEXT NOT NULL,
+  price NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  duration_days INTEGER NOT NULL,
+  is_new_customer BOOLEAN NOT NULL DEFAULT FALSE,
+  new_customer_data JSONB,
+  online_payment_ref TEXT,
+  online_payment_method TEXT,
+  online_paid_amount NUMERIC(10, 2),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ,
+  resolved_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_renewal_requests_status ON renewal_requests(status);
+
+-- 10. الشكاوى والاقتراحات وتقييم الحلول
+CREATE TABLE IF NOT EXISTS complaints (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('complaint', 'suggestion', 'inquiry')),
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'resolved')),
+  staff_reply TEXT,
+  replied_by TEXT,
+  replied_at TIMESTAMPTZ,
+  satisfaction_rating INTEGER,
+  satisfaction_comment TEXT,
+  rated_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_complaints_customer ON complaints(customer_id);
+
+-- 11. العروض الترويجية
+CREATE TABLE IF NOT EXISTS promotions (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  discount_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
   description TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 8. الموظفون والصلاحيات
+-- 12. الفواتير الضريبية (ZATCA)
+CREATE TABLE IF NOT EXISTS tax_invoices (
+  id TEXT PRIMARY KEY,
+  invoice_number TEXT NOT NULL,
+  sale_type TEXT,
+  subscription_id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  package_name TEXT NOT NULL,
+  items JSONB,
+  subtotal NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  vat_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  discount_amount NUMERIC(10, 2),
+  discount_label TEXT,
+  paid_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  remaining_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  payment_status TEXT NOT NULL DEFAULT 'paid',
+  seller_name TEXT NOT NULL,
+  vat_number TEXT NOT NULL,
+  zatca_qr_base64 TEXT NOT NULL,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  issued_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invoices_customer ON tax_invoices(customer_id);
+
+-- 13. سندات القبض
+CREATE TABLE IF NOT EXISTS receipt_vouchers (
+  id TEXT PRIMARY KEY,
+  voucher_number TEXT NOT NULL,
+  invoice_id TEXT,
+  subscription_id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL,
+  notes TEXT,
+  issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  received_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vouchers_customer ON receipt_vouchers(customer_id);
+
+-- 14. المبيعات المباشرة (الكاشير)
+CREATE TABLE IF NOT EXISTS direct_sales (
+  id TEXT PRIMARY KEY,
+  invoice_id TEXT NOT NULL,
+  sale_kind TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT,
+  staff_name TEXT,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 15. الموظفون والصلاحيات
 CREATE TABLE IF NOT EXISTS staff_users (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY,
   full_name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'cashier' CHECK (role IN ('admin', 'cashier', 'kitchen')),
+  pin_code TEXT NOT NULL DEFAULT '1111',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- دالة ذرية لتسجيل وجبة ومنع تجاوز الحد المسموح حتى مع تعدد الأجهزة
-CREATE OR REPLACE FUNCTION record_meal_selection(
-  p_subscription_id UUID,
-  p_meal_id UUID,
-  p_quantity INTEGER DEFAULT 1,
-  p_recorded_by TEXT DEFAULT 'موظف المطعم'
-) RETURNS JSONB
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  v_quota subscription_quotas%ROWTYPE;
-  v_meal_name TEXT;
-BEGIN
-  SELECT name INTO v_meal_name FROM meals WHERE id = p_meal_id;
-
-  SELECT * INTO v_quota
-  FROM subscription_quotas
-  WHERE subscription_id = p_subscription_id AND meal_id = p_meal_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object(
-      'ok', FALSE,
-      'error', 'هذه الوجبة غير مشمولة في باقة الاشتراك الحالية.'
-    );
-  END IF;
-
-  IF v_quota.used_count + p_quantity > v_quota.allowed_count THEN
-    RETURN jsonb_build_object(
-      'ok', FALSE,
-      'error', format('تم اكتمال الحد المسموح لوجبة "%s" (%s من %s). لا يمكن إضافة وجبة إضافية.', v_meal_name, v_quota.used_count, v_quota.allowed_count)
-    );
-  END IF;
-
-  UPDATE subscription_quotas
-  SET used_count = used_count + p_quantity
-  WHERE id = v_quota.id;
-
-  INSERT INTO meal_selections (subscription_id, meal_id, quantity, recorded_by)
-  VALUES (p_subscription_id, p_meal_id, p_quantity, p_recorded_by);
-
-  RETURN jsonb_build_object(
-    'ok', TRUE,
-    'used_count', v_quota.used_count + p_quantity,
-    'allowed_count', v_quota.allowed_count
-  );
-END;
-$$;
+-- 16. إعدادات النظام المرنة
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value_json JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 -- جدول الحالة الموحدة للمزامنة اللحظية الفورية بين جميع الأجهزة
 CREATE TABLE IF NOT EXISTS app_state (
@@ -159,5 +260,5 @@ CREATE POLICY "Allow full access to app_state"
   USING (TRUE)
   WITH CHECK (TRUE);
 
--- تفعيل المزامنة اللحظية (Realtime) للجداول الأساسية
-ALTER PUBLICATION supabase_realtime ADD TABLE categories, meals, customers, subscriptions, subscription_quotas, meal_selections, app_state;
+-- تفعيل المزامنة اللحظية (Realtime)
+ALTER PUBLICATION supabase_realtime ADD TABLE categories, meals, customers, subscriptions, subscription_quotas, meal_selections, renewal_requests, meal_requests, complaints, app_state;
