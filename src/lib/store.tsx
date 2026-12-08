@@ -297,6 +297,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Load initial state from shared server database (/api/db) with localStorage fallback
   useEffect(() => {
     let active = true;
+    let hasLocalCache = false;
 
     queueMicrotask(() => {
       if (!active) return;
@@ -311,6 +312,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(saved) as AppDatabase;
           if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
             const norm = normalizeDb(parsed);
+            hasLocalCache = true;
             dbRef.current = norm;
             lastUpdatedRef.current = norm.lastUpdatedAt;
             setDb(norm);
@@ -326,6 +328,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((serverData: AppDatabase | null) => {
         if (!active || !serverData || !Array.isArray(serverData.customers)) return;
         if (pendingSavesRef.current > 0) return;
+        if (hasLocalCache && serverData.lastUpdatedAt && lastUpdatedRef.current > serverData.lastUpdatedAt) {
+          // Local cache is newer than server (e.g. cold start or offline edit) — sync local up to server
+          fetch("/api/db", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            keepalive: true,
+            body: JSON.stringify({ ...dbRef.current, clientBaseUpdatedAt: serverData.lastUpdatedAt }),
+          }).catch(() => {});
+          return;
+        }
         applyExternalDb(serverData);
       })
       .catch(() => {
@@ -371,7 +383,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .then((serverData: AppDatabase | null) => {
           if (!serverData || !Array.isArray(serverData.customers)) return;
           if (pendingSavesRef.current > 0) return;
-          if (serverData.lastUpdatedAt && serverData.lastUpdatedAt !== lastUpdatedRef.current) {
+          if (serverData.lastUpdatedAt && serverData.lastUpdatedAt > lastUpdatedRef.current) {
             applyExternalDb(serverData);
           }
         })

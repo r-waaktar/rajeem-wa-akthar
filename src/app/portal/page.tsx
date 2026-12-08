@@ -168,9 +168,35 @@ export default function CustomerPortalPage() {
       return;
     }
     const found = db.customers.find((c) =>
-      loginMode === "phone" ? c.phone === val : c.nationalId === val
+      loginMode === "phone" ? c.phone.trim() === val : c.nationalId.trim() === val
     );
     if (!found) {
+      const pendingReg = db.renewalRequests.find(
+        (r) =>
+          r.isNewCustomer &&
+          r.status === "pending" &&
+          (loginMode === "phone"
+            ? r.newCustomerData?.phone?.trim() === val
+            : r.newCustomerData?.nationalId?.trim() === val)
+      );
+      if (pendingReg) {
+        setAuthError(
+          `طلب اشتراكك في باقة "${pendingReg.packageName}" مسجل بالفعل وقيد المراجعة والموافقة من إدارة المطعم. سيتم تفعيل دخولك فور الموافقة.`
+        );
+        return;
+      }
+      const rejectedReg = db.renewalRequests.find(
+        (r) =>
+          r.isNewCustomer &&
+          r.status === "rejected" &&
+          (loginMode === "phone"
+            ? r.newCustomerData?.phone?.trim() === val
+            : r.newCustomerData?.nationalId?.trim() === val)
+      );
+      if (rejectedReg) {
+        setAuthError("تم رفض طلب التسجيل السابق لهذه البيانات. يمكنك تقديم طلب اشتراك جديد من تبويب «تسجيل مشترك جديد».");
+        return;
+      }
       setAuthError("لم يتم العثور على حساب مشترك مطابق لهذه البيانات.");
       return;
     }
@@ -186,7 +212,7 @@ export default function CustomerPortalPage() {
     }
     const val = identifier.trim();
     const found = db.customers.find((c) =>
-      loginMode === "phone" ? c.phone === val : c.nationalId === val
+      loginMode === "phone" ? c.phone.trim() === val : c.nationalId.trim() === val
     );
     if (found) {
       setLoggedCustomerId(found.id);

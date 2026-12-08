@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { INITIAL_SEED } from "@/lib/seed";
 import type {
@@ -24,7 +25,20 @@ import type {
   ThemeSettings,
 } from "@/types/database";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+function resolveWritableDataDir(): string {
+  const preferred = path.join(process.cwd(), "data");
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), "rajeem-wa-akthar-data");
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+const DATA_DIR = resolveWritableDataDir();
 const SQLITE_FILE = path.join(DATA_DIR, "rajeem.sqlite");
 const LEGACY_JSON_FILE = path.join(DATA_DIR, "rajeem-db.json");
 
