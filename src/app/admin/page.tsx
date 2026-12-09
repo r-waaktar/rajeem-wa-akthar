@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,6 +13,8 @@ import {
   CheckCircle2,
   Clock,
   Utensils,
+  MessageCircle,
+  AlertTriangle,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/lib/store";
@@ -21,10 +23,18 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const { db, hydrated, permissions } = useStore();
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expiring" | "expired">("all");
+  const [todayIso, setTodayIso] = useState("2026-12-09");
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setTodayIso(new Date().toISOString().slice(0, 10));
+    });
+  }, []);
 
   const customerSummaries = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
 
     return db.customers
       .map((customer) => {
@@ -39,6 +49,15 @@ export default function AdminDashboardPage() {
         const totalUsed = subQuotas.reduce((acc, qt) => acc + qt.usedCount, 0);
         const remaining = Math.max(0, totalAllowed - totalUsed);
 
+        let remDays = 0;
+        if (activeSub) {
+          const endMs = new Date(`${activeSub.endDate}T00:00:00`).getTime();
+          if (!Number.isNaN(endMs) && !Number.isNaN(nowMs)) {
+            remDays = Math.max(0, Math.round((endMs - nowMs) / 86400000));
+          }
+        }
+        const isExpiringSoon = Boolean(activeSub && remDays <= 3);
+
         return {
           customer,
           activeSub,
@@ -47,11 +66,14 @@ export default function AdminDashboardPage() {
           totalAllowed,
           totalUsed,
           remaining,
+          remDays,
+          isExpiringSoon,
           subQuotas,
         };
       })
-      .filter(({ customer, activeSub }) => {
+      .filter(({ customer, activeSub, isExpiringSoon }) => {
         if (statusFilter === "active" && !activeSub) return false;
+        if (statusFilter === "expiring" && !isExpiringSoon) return false;
         if (statusFilter === "expired" && activeSub) return false;
         if (!q) return true;
         return (
@@ -60,7 +82,7 @@ export default function AdminDashboardPage() {
           customer.phone.toLowerCase().includes(q)
         );
       });
-  }, [db.customers, db.subscriptions, db.quotas, query, statusFilter]);
+  }, [db.customers, db.subscriptions, db.quotas, query, statusFilter, todayIso]);
 
   const activeSubsCount = db.subscriptions.filter((s) => s.status === "active").length;
   const totalSelectionsCount = db.selections.reduce((acc, s) => acc + s.quantity, 0);
@@ -126,16 +148,17 @@ export default function AdminDashboardPage() {
           />
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0 overflow-x-auto">
           {[
             { id: "all", label: "الكل" },
             { id: "active", label: "نشط" },
+            { id: "expiring", label: "قريب الانتهاء" },
             { id: "expired", label: "منتهي" },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setStatusFilter(tab.id as "all" | "active" | "expired")}
+              onClick={() => setStatusFilter(tab.id as "all" | "active" | "expiring" | "expired")}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                 statusFilter === tab.id
                   ? "bg-white text-slate-900 shadow-sm"
@@ -160,7 +183,7 @@ export default function AdminDashboardPage() {
       ) : (
         <div className="grid gap-4">
           {customerSummaries.map(
-            ({ customer, activeSub, latestSub, totalAllowed, remaining, subQuotas }) => (
+            ({ customer, activeSub, latestSub, totalAllowed, remaining, remDays, isExpiringSoon, subQuotas }) => (
               <Link
                 key={customer.id}
                 href={`/admin/customers/${customer.id}`}
@@ -172,10 +195,22 @@ export default function AdminDashboardPage() {
                       {customer.fullName}
                     </h2>
                     {activeSub ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        اشتراك نشط
-                      </span>
+                      <>
+                        <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          اشتراك نشط
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                            isExpiringSoon
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {isExpiringSoon && <AlertTriangle className="w-3 h-3" />}
+                          متبقي {remDays} يوم
+                        </span>
+                      </>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
                         <Clock className="w-3.5 h-3.5" />
@@ -225,7 +260,28 @@ export default function AdminDashboardPage() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between md:justify-end gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100 shrink-0">
+                <div className="flex items-center justify-between md:justify-end gap-3 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100 shrink-0">
+                  {customer.phone && (!activeSub || isExpiringSoon) && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const wa = customer.phone.replace(/^0/, "966").replace(/[^\d]/g, "");
+                        const msg = encodeURIComponent(
+                          activeSub
+                            ? `مرحباً ${customer.fullName}، متبقي ${remDays} يوم على انتهاء اشتراكك في مطعم رجيم وأكثر. يمكنك تجديد اشتراكك الآن وتُضاف المدة فوق أيامك المتبقية!`
+                            : `مرحباً ${customer.fullName}، اشتراكك في مطعم رجيم وأكثر قد انتهى. يسعدنا تجديد اشتراكك عبر بوابة العملاء.`
+                        );
+                        window.open(`https://wa.me/${wa}?text=${msg}`, "_blank", "noopener,noreferrer");
+                      }}
+                      title="إرسال تذكير واتساب بالتجديد"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-green-50 hover:bg-green-600 text-green-700 hover:text-white border border-green-200 text-xs font-bold transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      تذكير
+                    </button>
+                  )}
                   {permissions.createSubscription && (
                     <button
                       type="button"

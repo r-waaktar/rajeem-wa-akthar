@@ -29,6 +29,7 @@ import {
 import { TaxInvoiceModal, ReceiptVoucherModal } from "@/components/TaxInvoiceModal";
 import { PortalPaymentModal } from "@/components/PortalPaymentModal";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { useStore } from "@/lib/store";
 import {
   ComplaintType,
@@ -304,6 +305,9 @@ export default function CustomerPortalPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-8">
+        <div className="mb-5">
+          <InstallAppBanner />
+        </div>
         {!loggedCustomer ? (
           <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
             {/* Switch between Login & New Customer Registration */}
@@ -694,6 +698,64 @@ export default function CustomerPortalPage() {
                     من {activeQuotas.reduce((acc, q) => acc + q.allowedCount, 0)} وجبة
                   </div>
                 </div>
+
+                {/* Progress Bars: Remaining Meals & Days */}
+                {(() => {
+                  const totalAllowedMeals = activeQuotas.reduce((acc, q) => acc + q.allowedCount, 0);
+                  const totalRemMeals = activeQuotas.reduce(
+                    (acc, q) => acc + Math.max(0, q.allowedCount - q.usedCount),
+                    0
+                  );
+                  const mealsPct =
+                    totalAllowedMeals > 0 ? Math.round((totalRemMeals / totalAllowedMeals) * 100) : 0;
+
+                  const todayIso = new Date().toISOString().slice(0, 10);
+                  const endMs = new Date(`${activeSub.endDate}T00:00:00`).getTime();
+                  const nowMs = new Date(`${todayIso}T00:00:00`).getTime();
+                  const remDays =
+                    Number.isNaN(endMs) || Number.isNaN(nowMs)
+                      ? 0
+                      : Math.max(0, Math.round((endMs - nowMs) / 86400000));
+                  const daysPct =
+                    activeSub.durationDays > 0
+                      ? Math.min(100, Math.round((remDays / activeSub.durationDays) * 100))
+                      : 0;
+
+                  return (
+                    <div className="grid sm:grid-cols-2 gap-3 bg-slate-50/80 border border-slate-100 rounded-xl p-3.5">
+                      <div>
+                        <div className="flex justify-between text-xs font-bold mb-1.5">
+                          <span className="text-slate-600">رصيد الوجبات المتبقي</span>
+                          <span className="text-teal-700">
+                            {totalRemMeals} / {totalAllowedMeals} ({mealsPct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className="h-full bg-teal-600 rounded-full transition-all"
+                            style={{ width: `${mealsPct}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-xs font-bold mb-1.5">
+                          <span className="text-slate-600">المدة المتبقية</span>
+                          <span className={remDays <= 3 ? "text-amber-700" : "text-emerald-700"}>
+                            {remDays} يوم من {activeSub.durationDays} يوم
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              remDays <= 3 ? "bg-amber-500" : "bg-emerald-600"
+                            }`}
+                            style={{ width: `${daysPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Pending Requests Notice */}
                 {customerPendingRequests.length > 0 && (

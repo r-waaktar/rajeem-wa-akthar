@@ -11,7 +11,6 @@ import {
   Shield,
   RotateCcw,
   Wifi,
-  Lock,
   LogOut,
   Bell,
   Check,

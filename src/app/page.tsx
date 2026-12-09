@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { InstallAppBanner } from "@/components/InstallAppBanner";
 
 export default function HomePage() {
   const { db } = useStore();
@@ -39,6 +40,9 @@ export default function HomePage() {
       </header>
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-12 flex flex-col justify-center">
+        <div className="max-w-4xl mx-auto w-full mb-6">
+          <InstallAppBanner />
+        </div>
         <div className="text-center max-w-2xl mx-auto mb-10">
           <img
             src={theme.logoUrl || "/logo.jpg"}
