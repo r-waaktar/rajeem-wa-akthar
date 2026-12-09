@@ -95,12 +95,12 @@ function StaffLoginGate() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-100 to-slate-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-7 shadow-sm">
+    <div className="min-h-screen luxury-gradient-bg flex items-center justify-center p-4">
+      <div className="w-full max-w-md glass-card rounded-3xl p-7">
         <img
           src={db.themeSettings.logoUrl || "/logo.jpg"}
           alt={db.themeSettings.storeTitle}
-          className="w-20 h-20 rounded-2xl object-cover mx-auto mb-4 border border-amber-300/70 shadow-sm bg-black"
+          className="w-20 h-20 rounded-2xl object-cover mx-auto mb-4 border-2 border-amber-400/70 shadow-md bg-black"
         />
         <h1 className="text-xl font-extrabold text-center text-slate-900">
           دخول لوحة تحكم {db.themeSettings.storeTitle}
@@ -133,7 +133,7 @@ function StaffLoginGate() {
 
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
+            className="btn-3d-emerald w-full py-3 rounded-xl font-bold text-sm cursor-pointer"
           >
             دخول إلى لوحة المطعم
           </button>
@@ -248,7 +248,7 @@ export function AdminShell({
             <span>
               {syncMode === "supabase"
                 ? "متصل بقاعدة بيانات Supabase (مزامنة لحظية)"
-                : "مزامنة مباشرة نشطة بين النوافذ والأجهزة"}
+                : "متزامن مع قاعدة بيانات الخادم المشتركة بين الأجهزة"}
             </span>
           </div>
 

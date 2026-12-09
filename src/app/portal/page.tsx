@@ -270,9 +270,9 @@ export default function CustomerPortalPage() {
   const restaurantWa = db.restaurantWhatsapp.replace(/[^\d]/g, "");
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-teal-50/70 via-slate-50 to-white">
+    <div className="min-h-screen luxury-gradient-bg">
       {/* Header - Customer Only (No Admin Link) */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
+      <header className="bg-white/80 backdrop-blur-md border-b border-amber-500/20 sticky top-0 z-10">
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
@@ -309,7 +309,7 @@ export default function CustomerPortalPage() {
           <InstallAppBanner />
         </div>
         {!loggedCustomer ? (
-          <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+          <div className="max-w-lg mx-auto glass-card rounded-3xl p-6">
             {/* Switch between Login & New Customer Registration */}
             <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl mb-6">
               <button
