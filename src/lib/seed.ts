@@ -2,6 +2,7 @@ import { AppDatabase } from "@/types/database";
 import { buildZatcaQrTlvBase64, calculateVatBreakdown } from "./zatca";
 
 const now = new Date().toISOString();
+export const SEED_LAST_UPDATED_AT = "2025-01-01T00:00:00.000Z";
 const DEFAULT_SELLER = "مطعم رجيم وأكثر للوجبات الصحية";
 const DEFAULT_VAT = "310123456700003";
 
@@ -9,7 +10,7 @@ const vat101 = calculateVatBreakdown(1150);
 const vat102 = calculateVatBreakdown(1350);
 
 export const INITIAL_SEED: AppDatabase = {
-  lastUpdatedAt: now,
+  lastUpdatedAt: SEED_LAST_UPDATED_AT,
   categories: [
     { id: "cat-seafood", name: "الوجبات البحرية", sortOrder: 1, isActive: true, createdAt: now },
     { id: "cat-chicken", name: "وجبات الدجاج", sortOrder: 2, isActive: true, createdAt: now },

@@ -28,9 +28,15 @@ import {
   TaxInvoice,
   ThemeSettings,
 } from "@/types/database";
-import { INITIAL_SEED } from "./seed";
+import { INITIAL_SEED, SEED_LAST_UPDATED_AT } from "./seed";
 import { isSupabaseConfigured, supabase } from "./supabase";
 import { buildZatcaQrTlvBase64, calculateVatBreakdown } from "./zatca";
+import {
+  AUTO_BACKUP_INTERVAL_KEY,
+  idbCreateBackupSnapshot,
+  idbLoadAppState,
+  idbSaveAppState,
+} from "./backup";
 
 const STORAGE_KEY = "rajeem_wa_akthar_db_v1";
 const STAFF_SESSION_KEY = "rajeem_active_staff_id_v1";
@@ -200,7 +206,8 @@ interface StoreContextValue {
   toggleStaffActive: (id: string) => ActionResult;
   updateRestaurantWhatsapp: (phone: string) => ActionResult;
 
-  // Demo utilities
+  // Demo & Backup utilities
+  replaceEntireDb: (newDb: AppDatabase) => void;
   resetDemoData: () => void;
 }
 
@@ -343,15 +350,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     lastUpdatedRef.current = norm.lastUpdatedAt;
     setDb(norm);
     safeLocalStorageSet(norm);
+    void idbSaveAppState(norm);
   }, []);
 
-  // Load initial state from shared server database (/api/db) with localStorage fallback
+  // Load initial state from IndexedDB + localStorage + shared server database (/api/db)
   useEffect(() => {
     let active = true;
-    let hasLocalCache = false;
 
-    queueMicrotask(() => {
-      if (!active) return;
+    const loadAll = async () => {
+      let bestLocal: AppDatabase | null = null;
+
       try {
         const savedStaff = localStorage.getItem(STAFF_SESSION_KEY);
         if (savedStaff) setActiveStaffIdState(savedStaff);
@@ -362,41 +370,62 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (saved) {
           const parsed = JSON.parse(saved) as AppDatabase;
           if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
-            const norm = normalizeDb(parsed);
-            hasLocalCache = true;
-            dbRef.current = norm;
-            lastUpdatedRef.current = norm.lastUpdatedAt;
-            setDb(norm);
+            bestLocal = normalizeDb(parsed);
           }
         }
       } catch {
-        // ignore local cache read errors
+        // ignore localStorage read errors
       }
-    });
 
-    fetch("/api/db", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((serverData: AppDatabase | null) => {
-        if (!active || !serverData || !Array.isArray(serverData.customers)) return;
-        if (pendingSavesRef.current > 0) return;
-        if (hasLocalCache && serverData.lastUpdatedAt && lastUpdatedRef.current > serverData.lastUpdatedAt) {
-          // Local cache is newer than server (e.g. cold start or offline edit) — sync local up to server
-          fetch("/api/db", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            keepalive: true,
-            body: JSON.stringify({ ...dbRef.current, clientBaseUpdatedAt: serverData.lastUpdatedAt }),
-          }).catch(() => {});
-          return;
+      const idbData = await idbLoadAppState();
+      if (idbData && Array.isArray(idbData.customers) && Array.isArray(idbData.meals)) {
+        const normIdb = normalizeDb(idbData);
+        if (!bestLocal || normIdb.lastUpdatedAt > bestLocal.lastUpdatedAt) {
+          bestLocal = normIdb;
         }
-        applyExternalDb(serverData);
-      })
-      .catch(() => {
-        // Offline/fallback already handled by localStorage
-      })
-      .finally(() => {
+      }
+
+      if (active && bestLocal) {
+        dbRef.current = bestLocal;
+        lastUpdatedRef.current = bestLocal.lastUpdatedAt;
+        setDb(bestLocal);
+      }
+
+      try {
+        const res = await fetch("/api/db", { cache: "no-store" });
+        const serverData = res.ok ? ((await res.json()) as AppDatabase | null) : null;
+        if (active && serverData && Array.isArray(serverData.customers)) {
+          if (pendingSavesRef.current > 0) return;
+          const serverIsSeed = serverData.lastUpdatedAt === SEED_LAST_UPDATED_AT;
+          const localIsNewer =
+            Boolean(bestLocal) &&
+            (serverIsSeed ||
+              (serverData.lastUpdatedAt &&
+                lastUpdatedRef.current > serverData.lastUpdatedAt));
+
+          if (localIsNewer && bestLocal) {
+            // Local cache/IndexedDB has newer user data (e.g. serverless cold start returned seed) — push local up
+            fetch("/api/db", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              keepalive: true,
+              body: JSON.stringify({
+                ...dbRef.current,
+                clientBaseUpdatedAt: serverData.lastUpdatedAt,
+              }),
+            }).catch(() => {});
+          } else {
+            applyExternalDb(serverData);
+          }
+        }
+      } catch {
+        // Offline/fallback already handled by IndexedDB/localStorage
+      } finally {
         if (active) setHydrated(true);
-      });
+      }
+    };
+
+    void loadAll();
 
     return () => {
       active = false;
@@ -434,6 +463,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .then((serverData: AppDatabase | null) => {
           if (!serverData || !Array.isArray(serverData.customers)) return;
           if (pendingSavesRef.current > 0) return;
+          if (
+            serverData.lastUpdatedAt === SEED_LAST_UPDATED_AT &&
+            lastUpdatedRef.current > SEED_LAST_UPDATED_AT
+          ) {
+            // Server cold-started with empty seed while browser has real data — restore server from browser
+            fetch("/api/db", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              keepalive: true,
+              body: JSON.stringify({
+                ...dbRef.current,
+                clientBaseUpdatedAt: serverData.lastUpdatedAt,
+              }),
+            }).catch(() => {});
+            return;
+          }
           if (serverData.lastUpdatedAt && serverData.lastUpdatedAt > lastUpdatedRef.current) {
             applyExternalDb(serverData);
           }
@@ -500,6 +545,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setDb(next);
 
       safeLocalStorageSet(next);
+      void idbSaveAppState(next);
       try {
         if (typeof BroadcastChannel !== "undefined") {
           const channel = new BroadcastChannel(CHANNEL_NAME);
@@ -2132,6 +2178,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [db.meals, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff.fullName, commitDb]
   );
 
+  // Periodic automatic browser + server backup
+  useEffect(() => {
+    if (!hydrated || typeof window === "undefined") return;
+    let mins = 30;
+    try {
+      const savedMins = Number(localStorage.getItem(AUTO_BACKUP_INTERVAL_KEY));
+      if (Number.isFinite(savedMins) && savedMins >= 0) mins = savedMins;
+    } catch {
+      // default 30 mins
+    }
+    if (mins <= 0) return;
+
+    const runBackup = () => {
+      if (dbRef.current.lastUpdatedAt === SEED_LAST_UPDATED_AT) return;
+      void idbCreateBackupSnapshot(dbRef.current, "دوري تلقائي");
+      fetch("/api/backups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", label: "auto" }),
+      }).catch(() => {});
+    };
+
+    const timer = window.setInterval(runBackup, mins * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [hydrated]);
+
+  const replaceEntireDb = useCallback(
+    (newDb: AppDatabase) => {
+      commitDb(() => normalizeDb(newDb));
+    },
+    [commitDb]
+  );
+
   const resetDemoData = useCallback(() => {
     commitDb(() => INITIAL_SEED);
   }, [commitDb]);
@@ -2187,6 +2266,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updateStaffPin,
     toggleStaffActive,
     updateRestaurantWhatsapp,
+    replaceEntireDb,
     resetDemoData,
   };
 

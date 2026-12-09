@@ -25,22 +25,23 @@ import type {
   ThemeSettings,
 } from "@/types/database";
 
-function resolveWritableDataDir(): string {
+function resolveWritableDataDir(): { dir: string; isEphemeral: boolean } {
   const preferred = path.join(process.cwd(), "data");
   try {
     fs.mkdirSync(preferred, { recursive: true });
     fs.accessSync(preferred, fs.constants.W_OK);
-    return preferred;
+    return { dir: preferred, isEphemeral: false };
   } catch {
     const fallback = path.join(os.tmpdir(), "rajeem-wa-akthar-data");
     fs.mkdirSync(fallback, { recursive: true });
-    return fallback;
+    return { dir: fallback, isEphemeral: true };
   }
 }
 
-const DATA_DIR = resolveWritableDataDir();
+const { dir: DATA_DIR, isEphemeral: IS_EPHEMERAL_STORAGE } = resolveWritableDataDir();
 const SQLITE_FILE = path.join(DATA_DIR, "rajeem.sqlite");
 const LEGACY_JSON_FILE = path.join(DATA_DIR, "rajeem-db.json");
+const BACKUPS_DIR = path.join(DATA_DIR, "backups");
 
 const globalForSqlite = globalThis as unknown as {
   __rajeemSqliteDb?: DatabaseSync;
@@ -890,15 +891,64 @@ function mergeConcurrentRecords<T extends { id: string }>(
   return [...newerFromServer, ...clientList];
 }
 
+function pruneOldBackups(maxCount = 24): void {
+  try {
+    if (!fs.existsSync(BACKUPS_DIR)) return;
+    const files = fs
+      .readdirSync(BACKUPS_DIR)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => ({
+        name: f,
+        mtime: fs.statSync(path.join(BACKUPS_DIR, f)).mtimeMs,
+      }))
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const extra of files.slice(maxCount)) {
+      fs.unlinkSync(path.join(BACKUPS_DIR, extra.name));
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+function maybeWriteHourlyBackup(data: AppDatabase): void {
+  try {
+    fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+    const hourKey = new Date().toISOString().slice(0, 13).replace(/[:T]/g, "-");
+    const file = path.join(BACKUPS_DIR, `auto-${hourKey}.json`);
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(file, JSON.stringify(data), "utf8");
+      pruneOldBackups(24);
+    }
+  } catch {
+    // ignore auto-backup errors
+  }
+}
+
 export function saveFullDatabase(incoming: AppDatabase, clientBaseUpdatedAt?: string): AppDatabase {
   const db = getSqliteConnection();
+  const currentServer = readFullDatabase();
+
+  // Safety backup before any operation that reduces customer count
+  if (currentServer.customers.length > (incoming.customers?.length ?? 0)) {
+    try {
+      fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      fs.writeFileSync(
+        path.join(BACKUPS_DIR, `safety-${stamp}.json`),
+        JSON.stringify(currentServer),
+        "utf8"
+      );
+    } catch {
+      // ignore safety backup failure
+    }
+  }
+
   let toWrite: AppDatabase = {
     ...incoming,
     lastUpdatedAt: new Date().toISOString(),
   };
 
   if (clientBaseUpdatedAt) {
-    const currentServer = readFullDatabase();
     if (currentServer.lastUpdatedAt > clientBaseUpdatedAt) {
       // Preserve any records added by another concurrent user (e.g. subscriber portal vs restaurant admin)
       const mergedCustomers = mergeConcurrentRecords(
@@ -972,12 +1022,86 @@ export function saveFullDatabase(incoming: AppDatabase, clientBaseUpdatedAt?: st
   }
 
   writeDatabaseToSqlite(db, toWrite);
+  maybeWriteHourlyBackup(toWrite);
   return toWrite;
+}
+
+export interface ServerBackupMeta {
+  filename: string;
+  createdAt: string;
+  sizeBytes: number;
+  customersCount: number;
+  subscriptionsCount: number;
+}
+
+export function createServerBackup(label = "manual"): ServerBackupMeta {
+  const data = readFullDatabase();
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) || "manual";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const filename = `${safeLabel}-${stamp}.json`;
+  const fullPath = path.join(BACKUPS_DIR, filename);
+  const content = JSON.stringify(data, null, 2);
+  fs.writeFileSync(fullPath, content, "utf8");
+  pruneOldBackups(30);
+  return {
+    filename,
+    createdAt: new Date().toISOString(),
+    sizeBytes: Buffer.byteLength(content, "utf8"),
+    customersCount: data.customers.length,
+    subscriptionsCount: data.subscriptions.length,
+  };
+}
+
+export function listServerBackups(): ServerBackupMeta[] {
+  try {
+    if (!fs.existsSync(BACKUPS_DIR)) return [];
+    return fs
+      .readdirSync(BACKUPS_DIR)
+      .filter((f) => f.endsWith(".json"))
+      .map((filename) => {
+        const fullPath = path.join(BACKUPS_DIR, filename);
+        const stat = fs.statSync(fullPath);
+        let customersCount = 0;
+        let subscriptionsCount = 0;
+        try {
+          const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8")) as Partial<AppDatabase>;
+          customersCount = parsed.customers?.length ?? 0;
+          subscriptionsCount = parsed.subscriptions?.length ?? 0;
+        } catch {
+          // ignore
+        }
+        return {
+          filename,
+          createdAt: stat.mtime.toISOString(),
+          sizeBytes: stat.size,
+          customersCount,
+          subscriptionsCount,
+        };
+      })
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  } catch {
+    return [];
+  }
+}
+
+export function restoreServerBackup(filename: string): AppDatabase {
+  const safeName = path.basename(filename);
+  const fullPath = path.join(BACKUPS_DIR, safeName);
+  if (!fs.existsSync(fullPath)) {
+    throw new Error("ملف النسخة الاحتياطية غير موجود.");
+  }
+  const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8")) as AppDatabase;
+  if (!parsed || !Array.isArray(parsed.customers) || !Array.isArray(parsed.meals)) {
+    throw new Error("ملف النسخة الاحتياطية غير صالح.");
+  }
+  return saveFullDatabase(parsed);
 }
 
 export function getDatabaseStats(): {
   engine: string;
   dbPath: string;
+  isEphemeralStorage: boolean;
   customersCount: number;
   subscriptionsCount: number;
   activeSubscriptionsCount: number;
@@ -1002,6 +1126,7 @@ export function getDatabaseStats(): {
   return {
     engine: "sqlite-wal",
     dbPath: SQLITE_FILE,
+    isEphemeralStorage: IS_EPHEMERAL_STORAGE,
     customersCount,
     subscriptionsCount,
     activeSubscriptionsCount,

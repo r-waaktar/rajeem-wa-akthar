@@ -8,9 +8,10 @@ export async function GET(request: Request) {
 
   try {
     if (url.searchParams.get("stats") === "1") {
-      return NextResponse.json(getDatabaseStats(), {
-        headers: { "Cache-Control": "no-store, max-age=0" },
-      });
+      return NextResponse.json(
+        { ...getDatabaseStats(), supabaseConfigured: isSupabaseConfigured },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
     }
 
     if (isSupabaseConfigured && supabase) {

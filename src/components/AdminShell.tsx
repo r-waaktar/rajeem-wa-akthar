@@ -22,6 +22,7 @@ import {
   MessageSquare,
   Palette,
   ShoppingBag,
+  Database,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
   { href: "/admin/finance", label: "المالية والفواتير والتقارير", icon: Wallet, permissionKey: "manageFinance" as const },
   { href: "/admin/complaints", label: "الشكاوى والاقتراحات", icon: MessageSquare, permissionKey: "manageComplaints" as const },
   { href: "/admin/appearance", label: "المظهر والثيمات", icon: Palette, permissionKey: "manageCatalog" as const },
+  { href: "/admin/backups", label: "النسخ الاحتياطي", icon: Database, permissionKey: "manageFinance" as const },
   { href: "/admin/staff", label: "الموظفين والصلاحيات", icon: Shield, permissionKey: "manageStaff" as const },
 ];
 
