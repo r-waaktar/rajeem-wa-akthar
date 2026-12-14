@@ -22,10 +22,13 @@ import {
   Palette,
   ShoppingBag,
   Database,
+  AlertTriangle,
+  Download,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { AccessibleModal } from "@/components/AccessibleModal";
 
 interface NavItem {
   href: string;
@@ -227,6 +230,44 @@ export function AdminShell({
   const [renewalPayments, setRenewalPayments] = useState<
     Record<string, { paidAmount: number; method: PaymentMethod }>
   >({});
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const handleConfirmBackupAndReset = async () => {
+    setResetting(true);
+    try {
+      // 1) Save server-side safety backup if authorized
+      await fetch("/api/backups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", label: "before-reset" }),
+      }).catch(() => {});
+
+      // 2) Download full JSON backup file to user's computer
+      const now = new Date();
+      const stamp = `${now.toISOString().slice(0, 10)}-${String(now.getHours()).padStart(2, "0")}-${String(
+        now.getMinutes()
+      ).padStart(2, "0")}`;
+      const blob = new Blob([JSON.stringify(db, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `rajeem-backup-before-reset-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      // 3) Reset demo data after initiating download
+      await new Promise((r) => setTimeout(r, 350));
+      resetDemoData();
+      setResetModalOpen(false);
+    } finally {
+      setResetting(false);
+    }
+  };
 
   if (!hydrated) {
     return (
@@ -246,7 +287,7 @@ export function AdminShell({
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
       {/* Sidebar */}
-      <aside className="lg:w-72 bg-white border-b lg:border-b-0 lg:border-l border-slate-200 flex flex-col shrink-0">
+      <aside className="lg:w-72 bg-white border-b lg:border-b-0 lg:border-l border-slate-200 flex flex-col shrink-0 print:hidden">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
           <Link href="/admin" className="flex items-center gap-3">
             <img
@@ -279,12 +320,8 @@ export function AdminShell({
 
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm("هل تريد فعلاً استعادة البيانات التجريبية؟ سيتم استبدال البيانات الحالية.")) {
-                resetDemoData();
-              }
-            }}
-            className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-medium transition-colors"
+            onClick={() => setResetModalOpen(true)}
+            className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             إعادة تعيين البيانات التجريبية
@@ -295,7 +332,7 @@ export function AdminShell({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Status Bar */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
             <Wifi className="w-3.5 h-3.5" />
             <span>
@@ -518,6 +555,50 @@ export function AdminShell({
       </div>
 
       <MobileBottomNav mode="admin" />
+
+      <AccessibleModal
+        open={resetModalOpen}
+        onClose={() => !resetting && setResetModalOpen(false)}
+        title="تأكيد إعادة تعيين البيانات التجريبية"
+      >
+        <div className="space-y-4 text-sm">
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-start gap-2.5 text-amber-950 text-xs leading-relaxed">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold mb-1">
+                هل أنت متأكد من رغبتك في إعادة تعيين البيانات إلى الحالة التجريبية؟
+              </p>
+              <p>
+                عند الضغط على <strong>موافق</strong>، سيقوم النظام أولاً بإنشاء{" "}
+                <strong>نسخة احتياطية كاملة وتنزيلها في جهازك</strong> تلقائياً قبل استبدال
+                البيانات الحالية، حتى تتمكن من استرجاعها في أي وقت.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 justify-end pt-1">
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={() => setResetModalOpen(false)}
+              className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={() => void handleConfirmBackupAndReset()}
+              className="min-h-11 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Download className="w-4 h-4" />
+              {resetting
+                ? "جاري تنزيل النسخة وإعادة التعيين..."
+                : "موافق — تنزيل نسخة احتياطية ثم إعادة التعيين"}
+            </button>
+          </div>
+        </div>
+      </AccessibleModal>
     </div>
   );
 }

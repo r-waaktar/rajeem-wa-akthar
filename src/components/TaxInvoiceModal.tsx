@@ -67,7 +67,7 @@ export function TaxInvoiceModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      className="thermal-80mm-overlay fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -76,134 +76,134 @@ export function TaxInvoiceModal({
         role="dialog"
         aria-modal="true"
         aria-label="فاتورة ضريبية مبسطة"
-        className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full shadow-xl overflow-hidden"
+        className="thermal-80mm-dialog bg-white rounded-2xl border border-slate-200 max-w-[340px] w-full shadow-xl overflow-hidden my-auto"
       >
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between print:hidden">
-          <div className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between print:hidden">
+          <div className="font-bold text-slate-900 flex items-center gap-2 text-xs">
             <FileText className="w-4 h-4 text-emerald-600" />
-            فاتورة ضريبية مبسطة (ZATCA)
+            <span>فاتورة ضريبية (طابعة 80mm)</span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق الفاتورة"
-            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+            className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4 text-sm">
-          <div className="text-center border-b border-dashed border-slate-200 pb-4">
+        <div className="thermal-80mm-sheet p-4 space-y-2.5 text-xs text-slate-900">
+          <div className="text-center border-b border-dashed border-slate-300 pb-2.5">
             <img
               src={logoUrl}
               alt={invoice.sellerName}
-              className="w-16 h-16 rounded-2xl object-cover mx-auto mb-2 border border-amber-300/70 bg-black"
+              className="thermal-logo w-14 h-14 rounded-xl object-cover mx-auto mb-1.5 border border-amber-300/70 bg-black"
             />
-            <h2 className="text-lg font-extrabold text-slate-900">{invoice.sellerName}</h2>
+            <h2 className="text-sm font-extrabold text-slate-900">{invoice.sellerName}</h2>
             {businessAddress && (
-              <p className="text-xs text-slate-500 mt-0.5">{businessAddress}</p>
+              <p className="text-[11px] text-slate-600 mt-0.5">{businessAddress}</p>
             )}
-            <p className="text-xs text-slate-600 mt-1 font-semibold">
+            <p className="text-[11px] text-slate-700 mt-0.5 font-semibold">
               الرقم الضريبي: <span className="font-mono">{invoice.vatNumber}</span>
             </p>
-            <div className="inline-block mt-2 px-3 py-1 rounded-full bg-slate-100 text-xs font-extrabold text-slate-800">
+            <div className="inline-block mt-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 text-[11px] font-extrabold text-slate-900">
               فاتورة ضريبية مبسطة #{invoice.invoiceNumber}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl">
-            <div>
-              <span className="text-slate-500">العميل:</span>{" "}
-              <strong className="text-slate-900">{invoice.customerName}</strong>
+          <div className="space-y-1 text-[11px] border-b border-dashed border-slate-300 pb-2">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">العميل:</span>
+              <strong className="text-slate-900 text-left">{invoice.customerName}</strong>
             </div>
-            <div>
-              <span className="text-slate-500">الجوال:</span>{" "}
-              <strong className="text-slate-900">{invoice.customerPhone || "—"}</strong>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">الجوال:</span>
+              <strong className="text-slate-900 font-mono">{invoice.customerPhone || "—"}</strong>
             </div>
-            <div>
-              <span className="text-slate-500">التاريخ:</span>{" "}
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">التاريخ:</span>
               <strong className="text-slate-900">
-                {new Date(invoice.issuedAt).toLocaleDateString("ar-SA")}
+                {new Date(invoice.issuedAt).toLocaleString("ar-SA")}
               </strong>
             </div>
-            <div>
-              <span className="text-slate-500">المصدر:</span>{" "}
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">الموظف:</span>
               <strong className="text-slate-900">{invoice.issuedBy}</strong>
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
-            <div className="bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 flex justify-between">
+          <div className="border-b border-dashed border-slate-300 pb-2">
+            <div className="text-[11px] font-extrabold text-slate-800 flex justify-between pb-1 border-b border-slate-200">
               <span>البيان / الصنف</span>
-              <span>المبلغ (شامل الضريبة)</span>
+              <span>الإجمالي</span>
             </div>
             {invoice.items && invoice.items.length > 0 ? (
               <div className="divide-y divide-slate-100">
                 {invoice.items.map((item, idx) => (
                   <div
                     key={`${item.mealId}-${idx}`}
-                    className="px-3.5 py-2.5 flex justify-between items-center text-xs font-bold text-slate-900"
+                    className="py-1.5 flex justify-between items-center gap-2 text-[11px] font-bold text-slate-900"
                   >
                     <span>
-                      {item.mealName} (×{item.quantity})
+                      {item.mealName} ×{item.quantity}
                     </span>
-                    <span>{(item.unitPrice * item.quantity).toFixed(2)} ر.س</span>
+                    <span className="shrink-0">{(item.unitPrice * item.quantity).toFixed(2)} ر.س</span>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="px-3.5 py-3 flex justify-between items-center text-sm font-bold text-slate-900">
+              <div className="py-2 flex justify-between items-center gap-2 text-xs font-bold text-slate-900">
                 <span>{invoice.packageName}</span>
-                <span>{invoice.totalAmount.toFixed(2)} ر.س</span>
+                <span className="shrink-0">{invoice.totalAmount.toFixed(2)} ر.س</span>
               </div>
             )}
           </div>
 
-          <div className="space-y-1.5 text-xs border-t border-slate-200 pt-3">
+          <div className="space-y-1 text-[11px]">
             {invoice.discountAmount && invoice.discountAmount > 0 && (
               <div className="flex justify-between text-emerald-700 font-bold">
-                <span>خصم ترويجي ({invoice.discountLabel ?? "عرض خاص"}):</span>
+                <span>خصم ({invoice.discountLabel ?? "عرض"}):</span>
                 <span>-{invoice.discountAmount.toFixed(2)} ر.س</span>
               </div>
             )}
-            <div className="flex justify-between text-slate-600">
-              <span>المبلغ غير شامل الضريبة:</span>
+            <div className="flex justify-between text-slate-700">
+              <span>قبل الضريبة:</span>
               <span className="font-bold">{invoice.subtotal.toFixed(2)} ر.س</span>
             </div>
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between text-slate-700">
               <span>ضريبة القيمة المضافة (15%):</span>
               <span className="font-bold">{invoice.vatAmount.toFixed(2)} ر.س</span>
             </div>
-            <div className="flex justify-between text-base font-extrabold text-slate-900 pt-1 border-t border-slate-100">
+            <div className="flex justify-between text-sm font-extrabold text-slate-900 pt-1 border-t border-slate-200">
               <span>الإجمالي المستحق:</span>
               <span>{invoice.totalAmount.toFixed(2)} ر.س</span>
             </div>
             <div className="flex justify-between text-emerald-700 font-bold">
-              <span>المبلغ المدفوع:</span>
+              <span>المدفوع:</span>
               <span>{invoice.paidAmount.toFixed(2)} ر.س</span>
             </div>
             {invoice.remainingAmount > 0 && (
               <div className="flex justify-between text-rose-700 font-bold">
-                <span>المبلغ المتبقي:</span>
+                <span>المتبقي:</span>
                 <span>{invoice.remainingAmount.toFixed(2)} ر.س</span>
               </div>
             )}
           </div>
 
           {/* ZATCA QR Code */}
-          <div className="flex flex-col items-center justify-center pt-3 border-t border-dashed border-slate-200">
+          <div className="flex flex-col items-center justify-center pt-2 border-t border-dashed border-slate-300">
             {qrDataUrl ? (
               <img
                 src={qrDataUrl}
                 alt="ZATCA QR Code"
-                className="w-36 h-36 border border-slate-200 rounded-xl p-1 bg-white"
+                className="thermal-qr w-32 h-32 border border-slate-200 rounded-lg p-1 bg-white"
               />
             ) : (
-              <div className="w-36 h-36 bg-slate-100 rounded-xl animate-pulse" />
+              <div className="w-32 h-32 bg-slate-100 rounded-lg animate-pulse" />
             )}
-            <span className="text-[11px] text-slate-500 mt-1.5 font-semibold">
-              رمز QR متوافق مع متطلبات هيئة الزكاة والضريبة والجمارك
+            <span className="text-[10px] text-slate-600 mt-1 font-semibold text-center">
+              رمز QR متوافق مع هيئة الزكاة والضريبة والجمارك
             </span>
           </div>
         </div>
@@ -257,7 +257,7 @@ export function ReceiptVoucherModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="thermal-80mm-overlay fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -266,65 +266,65 @@ export function ReceiptVoucherModal({
         role="dialog"
         aria-modal="true"
         aria-label={`سند قبض ${voucher.voucherNumber}`}
-        className="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-xl overflow-hidden"
+        className="thermal-80mm-dialog bg-white rounded-2xl border border-slate-200 max-w-[340px] w-full shadow-xl overflow-hidden"
       >
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between print:hidden">
-          <div className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between print:hidden">
+          <div className="font-bold text-slate-900 flex items-center gap-2 text-xs">
             <Receipt className="w-4 h-4 text-emerald-600" />
-            سند قبض #{voucher.voucherNumber}
+            <span>سند قبض #{voucher.voucherNumber} (80mm)</span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق سند القبض"
-            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+            className="min-w-10 min-h-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4 text-sm">
-          <div className="text-center border-b border-dashed border-slate-200 pb-3">
+        <div className="thermal-80mm-sheet p-4 space-y-2.5 text-xs text-slate-900">
+          <div className="text-center border-b border-dashed border-slate-300 pb-2.5">
             <img
               src={logoUrl}
               alt={sellerName}
-              className="w-14 h-14 rounded-xl object-cover mx-auto mb-2 border border-amber-300/70 bg-black"
+              className="thermal-logo w-14 h-14 rounded-xl object-cover mx-auto mb-1.5 border border-amber-300/70 bg-black"
             />
-            <div className="font-extrabold text-slate-900 text-base">{sellerName}</div>
-            <div className="text-xs font-bold text-emerald-700 mt-1">
-              سند قبض مالي رقم {voucher.voucherNumber}
+            <div className="font-extrabold text-slate-900 text-sm">{sellerName}</div>
+            <div className="inline-block mt-1 px-2.5 py-0.5 rounded-md bg-slate-100 text-[11px] font-extrabold text-emerald-800">
+              سند قبض مالي #{voucher.voucherNumber}
             </div>
           </div>
 
-          <div className="space-y-2.5 text-xs bg-slate-50 p-4 rounded-xl">
-            <div className="flex justify-between">
-              <span className="text-slate-500">استلمنا من السيد/ة:</span>
-              <strong className="text-slate-900">{voucher.customerName}</strong>
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">استلمنا من:</span>
+              <strong className="text-slate-900 text-left">{voucher.customerName}</strong>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">مبلغ وقدره:</span>
-              <strong className="text-emerald-700 text-sm">
+            <div className="flex justify-between gap-2 border-y border-dashed border-slate-200 py-1.5">
+              <span className="text-slate-600 font-bold">المبلغ:</span>
+              <strong className="text-emerald-800 text-sm font-extrabold">
                 {voucher.amount.toFixed(2)} ر.س
               </strong>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">طريقة الدفع:</span>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">طريقة الدفع:</span>
               <strong className="text-slate-900">
                 {PAYMENT_METHOD_LABELS[voucher.paymentMethod]}
               </strong>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">وذلك عن:</span>
-              <strong className="text-slate-900">{voucher.notes || "سداد اشتراك"}</strong>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">وذلك عن:</span>
+              <strong className="text-slate-900 text-left">{voucher.notes || "سداد اشتراك"}</strong>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">تاريخ السند:</span>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">التاريخ:</span>
               <strong className="text-slate-900">
                 {new Date(voucher.issuedAt).toLocaleString("ar-SA")}
               </strong>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">المستلم (الموظف):</span>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">المستلم:</span>
               <strong className="text-slate-900">{voucher.receivedBy}</strong>
             </div>
           </div>
