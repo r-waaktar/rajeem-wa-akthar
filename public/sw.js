@@ -1,5 +1,11 @@
-const CACHE_NAME = "rajeem-wa-akthar-v1";
-const SHELL_ASSETS = ["/", "/portal", "/admin", "/privacy", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE_NAME = "rajeem-wa-akthar-v2";
+const SHELL_ASSETS = [
+  "/offline.html",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/logo.jpg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -22,12 +28,17 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Never cache API calls — always hit live DB
+  // Never cache API calls or dynamic auth endpoints
   if (url.pathname.startsWith("/api/")) return;
 
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(() => caches.match(req).then((r) => r || caches.match("/")))
+      fetch(req).catch(async () => {
+        const cachedExact = await caches.match(req);
+        if (cachedExact) return cachedExact;
+        const offlinePage = await caches.match("/offline.html");
+        return offlinePage || Response.error();
+      })
     );
     return;
   }

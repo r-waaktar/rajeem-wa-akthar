@@ -181,6 +181,17 @@ export default function FinancePage() {
         </button>
       }
     >
+      {db.businessProfile.vatNumber === "310123456700003" && (
+        <div className="mb-5 px-4 py-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-bold flex items-start gap-2 print:hidden">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            تنبيه: الرقم الضريبي المستخدم حالياً هو رقم تجريبي افتراضي (310123456700003). يرجى
+            تحديثه بالرقم الضريبي الرسمي للمنشأة (15 رقماً) من قسم إعدادات المنشأة أسفل الصفحة قبل
+            إصدار فواتير رسمية.
+          </span>
+        </div>
+      )}
+
       {feedback && (
         <div
           className={`mb-5 px-4 py-3 rounded-xl border text-sm font-bold flex items-center gap-2 ${

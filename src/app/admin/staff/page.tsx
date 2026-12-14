@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Shield, UserPlus, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Shield, UserPlus, AlertTriangle, CheckCircle2, KeyRound, History } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { AccessibleModal } from "@/components/AccessibleModal";
 import { useStore } from "@/lib/store";
 import { ROLE_LABELS, StaffRole } from "@/types/database";
 
@@ -23,6 +24,9 @@ export default function StaffPermissionsPage() {
   const [pinCode, setPinCode] = useState("");
   const [role, setRole] = useState<StaffRole>("cashier");
   const [whatsappInput, setWhatsappInput] = useState(db.restaurantWhatsapp);
+  const [pinModalStaff, setPinModalStaff] = useState<{ id: string; fullName: string } | null>(null);
+  const [newPinInput, setNewPinInput] = useState("");
+  const [pinSaving, setPinSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
@@ -174,19 +178,17 @@ export default function StaffPermissionsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      defaultValue={staff.pinCode}
-                      onBlur={(e) => {
-                        if (e.target.value !== staff.pinCode) {
-                          const res = updateStaffPin(staff.id, e.target.value);
-                          if (!res.ok && res.error) setFeedback({ type: "err", text: res.error });
-                          else setFeedback({ type: "ok", text: `تم تحديث رمز دخول ${staff.fullName}.` });
-                        }
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewPinInput("");
+                        setPinModalStaff({ id: staff.id, fullName: staff.fullName });
                       }}
-                      title="رمز الدخول"
-                      className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-center bg-slate-50"
-                    />
+                      className="min-h-10 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
+                      تعيين رمز جديد
+                    </button>
                     <select
                       value={staff.role}
                       onChange={(e) =>
@@ -248,8 +250,100 @@ export default function StaffPermissionsPage() {
               </button>
             </div>
           </div>
+
+          {/* Audit Log */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
+              <History className="w-5 h-5 text-emerald-600" />
+              سجل التدقيق الأمني والعمليات الحساسة
+            </h2>
+            {(!db.auditLogs || db.auditLogs.length === 0) ? (
+              <p className="text-xs text-slate-500">لا توجد سجلات تدقيق مسجلة بعد.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                {db.auditLogs.map((log) => (
+                  <div key={log.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="font-bold text-slate-800">{log.summary}</div>
+                      <div className="text-slate-500">
+                        بواسطة: {log.actorName} ({log.action})
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {new Date(log.createdAt).toLocaleString("ar-SA")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      <AccessibleModal
+        open={Boolean(pinModalStaff)}
+        onClose={() => setPinModalStaff(null)}
+        title={`إعادة تعيين الرمز السري — ${pinModalStaff?.fullName ?? ""}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!pinModalStaff) return;
+            setPinSaving(true);
+            try {
+              const res = await updateStaffPin(pinModalStaff.id, newPinInput);
+              if (!res.ok) {
+                setFeedback({ type: "err", text: res.error ?? "تعذر تحديث الرمز." });
+              } else {
+                setFeedback({
+                  type: "ok",
+                  text: `تم تحديث الرمز السري للموظف ${pinModalStaff.fullName} وتجزئته بأمان.`,
+                });
+                setPinModalStaff(null);
+                setNewPinInput("");
+              }
+            } finally {
+              setPinSaving(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label htmlFor="reset-staff-pin" className="block text-xs font-semibold text-slate-700 mb-1">
+              الرمز السري الجديد (4 إلى 12 رقماً)
+            </label>
+            <input
+              id="reset-staff-pin"
+              type="password"
+              inputMode="numeric"
+              required
+              minLength={4}
+              maxLength={12}
+              autoComplete="new-password"
+              value={newPinInput}
+              onChange={(e) => setNewPinInput(e.target.value)}
+              placeholder="••••"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-center tracking-widest font-bold text-lg"
+            />
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setPinModalStaff(null)}
+              className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={pinSaving}
+              className="min-h-11 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-60"
+            >
+              {pinSaving ? "جاري الحفظ..." : "حفظ الرمز الجديد"}
+            </button>
+          </div>
+        </form>
+      </AccessibleModal>
     </AdminShell>
   );
 }

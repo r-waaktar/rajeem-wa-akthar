@@ -254,11 +254,13 @@ CREATE TABLE IF NOT EXISTS app_state (
 ALTER TABLE app_state ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Allow full access to app_state" ON app_state;
-CREATE POLICY "Allow full access to app_state"
+DROP POLICY IF EXISTS "Service role only access to app_state" ON app_state;
+CREATE POLICY "Service role only access to app_state"
   ON app_state
   FOR ALL
+  TO service_role
   USING (TRUE)
   WITH CHECK (TRUE);
 
--- تفعيل المزامنة اللحظية (Realtime)
-ALTER PUBLICATION supabase_realtime ADD TABLE categories, meals, customers, subscriptions, subscription_quotas, meal_selections, renewal_requests, meal_requests, complaints, app_state;
+-- تفعيل المزامنة اللحظية (Realtime) للجداول التشغيلية
+ALTER PUBLICATION supabase_realtime ADD TABLE categories, meals, customers, subscriptions, subscription_quotas, meal_selections, renewal_requests, meal_requests, complaints;

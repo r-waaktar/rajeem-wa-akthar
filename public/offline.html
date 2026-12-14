@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>غير متصل بالإنترنت | رجيم وأكثر</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .card {
+      max-width: 420px;
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 24px;
+      padding: 2rem;
+      text-align: center;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0 0 0.75rem;
+      color: #064e3b;
+    }
+    p {
+      font-size: 0.95rem;
+      color: #475569;
+      line-height: 1.7;
+      margin: 0 0 1.5rem;
+    }
+    button {
+      background: #059669;
+      color: #fff;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>أنت غير متصل بالإنترنت</h1>
+    <p>تعذر تحميل هذه الصفحة لعدم توفر اتصال بالشبكة حالياً. تأكد من اتصالك بالإنترنت ثم أعد المحاولة.</p>
+    <button type="button" onclick="window.location.reload()">إعادة المحاولة</button>
+  </main>
+</body>
+</html>

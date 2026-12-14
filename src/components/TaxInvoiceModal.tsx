@@ -57,9 +57,27 @@ export function TaxInvoiceModal({
       `التاريخ: ${new Date(invoice.issuedAt).toLocaleString("ar-SA")}`
   );
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full shadow-xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="فاتورة ضريبية مبسطة"
+        className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full shadow-xl overflow-hidden"
+      >
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between print:hidden">
           <div className="font-bold text-slate-900 flex items-center gap-2 text-sm">
             <FileText className="w-4 h-4 text-emerald-600" />
@@ -68,7 +86,8 @@ export function TaxInvoiceModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            aria-label="إغلاق الفاتورة"
+            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
           </button>
@@ -228,9 +247,27 @@ export function ReceiptVoucherModal({
   const { db } = useStore();
   const logoUrl = db.themeSettings.logoUrl || "/logo.jpg";
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`سند قبض ${voucher.voucherNumber}`}
+        className="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-xl overflow-hidden"
+      >
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between print:hidden">
           <div className="font-bold text-slate-900 flex items-center gap-2 text-sm">
             <Receipt className="w-4 h-4 text-emerald-600" />
@@ -239,7 +276,8 @@ export function ReceiptVoucherModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            aria-label="إغلاق سند القبض"
+            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
           >
             <X className="w-4 h-4" />
           </button>

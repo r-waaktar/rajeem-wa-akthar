@@ -206,7 +206,7 @@ export default function PromotionsPage() {
               className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
             >
               <option value="ALL">
-                جميع العملاء ({db.customers.filter((c) => Boolean(c.phone)).length} عميل)
+                العملاء الموافقين تسويقياً ({db.customers.filter((c) => Boolean(c.phone) && c.marketingOptIn !== false).length} عميل)
               </option>
               {db.customers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -329,11 +329,11 @@ export default function PromotionsPage() {
                       </div>
                       <div className="grid sm:grid-cols-2 gap-2">
                         {db.customers
-                          .filter((c) => Boolean(c.phone))
+                          .filter((c) => Boolean(c.phone) && c.marketingOptIn !== false)
                           .map((c) => {
                             const cPhone = c.phone.replace(/^0/, "966").replace(/[^\d]/g, "");
                             const cMsg = encodeURIComponent(
-                              `مرحباً ${c.fullName}، يسعدنا في مطعم رجيم وأكثر تقديم "${promo.title}" بخصم ${promo.discountPercent}% على باقات الاشتراك! العرض ساري من ${promo.startDate} حتى ${promo.endDate}.`
+                              `مرحباً ${c.fullName}، يسعدنا في مطعم رجيم وأكثر تقديم "${promo.title}" بخصم ${promo.discountPercent}% على باقات الاشتراك! العرض ساري من ${promo.startDate} حتى ${promo.endDate}. (لإيقاف الرسائل الترويجية أرسل: إيقاف)`
                             );
                             return (
                               <a

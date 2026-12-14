@@ -29,19 +29,88 @@ import {
   ThemeSettings,
 } from "@/types/database";
 import { INITIAL_SEED, SEED_LAST_UPDATED_AT } from "./seed";
-import { isSupabaseConfigured, supabase } from "./supabase";
 import { buildZatcaQrTlvBase64, calculateVatBreakdown } from "./zatca";
 import {
-  AUTO_BACKUP_INTERVAL_KEY,
-  idbCreateBackupSnapshot,
-  idbLoadAppState,
-  idbSaveAppState,
-} from "./backup";
+  validateDateRange,
+  validateNationalId,
+  validateSaudiPhone,
+} from "./validation";
+import { PublicCatalogPayload } from "@/types/database";
 
-const STORAGE_KEY = "rajeem_wa_akthar_db_v1";
-const STAFF_SESSION_KEY = "rajeem_active_staff_id_v1";
-const STAFF_AUTH_KEY = "rajeem_staff_auth_v1";
+const LEGACY_STORAGE_KEYS = [
+  "rajeem_wa_akthar_db_v1",
+  "rajeem_active_staff_id_v1",
+  "rajeem_staff_auth_v1",
+];
 const CHANNEL_NAME = "rajeem_realtime_sync";
+
+function purgeLegacyBrowserCaches(): void {
+  if (typeof window === "undefined") return;
+  try {
+    for (const k of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(k);
+    }
+    sessionStorage.removeItem("rajeem_staff_auth_v1");
+  } catch {
+    // ignore
+  }
+  try {
+    if ("indexedDB" in window) {
+      window.indexedDB.deleteDatabase("rajeem_wa_akthar_idb");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function nextSequentialNumber(prefix: "INV" | "RV", existing: string[]): string {
+  let max = 1000;
+  for (const num of existing) {
+    const m = num.match(/(\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > max) max = n;
+    }
+  }
+  return `${prefix}-${max + 1}`;
+}
+
+function buildEmptyPublicDb(catalog?: PublicCatalogPayload | null): AppDatabase {
+  return {
+    categories: catalog?.categories ?? INITIAL_SEED.categories,
+    meals: catalog?.meals ?? INITIAL_SEED.meals,
+    packages: catalog?.packages ?? INITIAL_SEED.packages,
+    promotions: catalog?.promotions ?? [],
+    customers: [],
+    subscriptions: [],
+    quotas: [],
+    selections: [],
+    mealRequests: [],
+    renewalRequests: [],
+    complaints: [],
+    taxInvoices: [],
+    receiptVouchers: [],
+    directSales: [],
+    staff: [],
+    businessProfile: {
+      sellerName: catalog?.businessProfile?.sellerName ?? INITIAL_SEED.businessProfile.sellerName,
+      vatNumber: "",
+      address: catalog?.businessProfile?.address ?? INITIAL_SEED.businessProfile.address,
+    },
+    paymentGateway: {
+      provider: catalog?.paymentGateway?.provider ?? "moyasar",
+      mode: catalog?.paymentGateway?.mode ?? "sandbox",
+      publishableKey: "",
+      merchantId: "",
+      isEnabled: Boolean(catalog?.paymentGateway?.isEnabled ?? true),
+    },
+    themeSettings: catalog?.themeSettings ?? INITIAL_SEED.themeSettings,
+    restaurantWhatsapp: catalog?.restaurantWhatsapp ?? INITIAL_SEED.restaurantWhatsapp,
+    lastUpdatedAt: catalog?.lastUpdatedAt ?? SEED_LAST_UPDATED_AT,
+    auditLogs: [],
+    otpPreviews: [],
+  };
+}
 
 export interface ActionResult<T = void> {
   ok: boolean;
@@ -82,13 +151,21 @@ export interface PackageInput {
 interface StoreContextValue {
   db: AppDatabase;
   hydrated: boolean;
+  isOnline: boolean;
+  syncError: string | null;
+  clearSyncError: () => void;
+  refreshSessionData: () => Promise<void>;
   syncMode: "supabase" | "local-realtime";
   activeStaff: StaffUser;
   staffAuthenticated: boolean;
+  loggedCustomerId: string | null;
   permissions: (typeof ROLE_PERMISSIONS)[StaffRole];
   setActiveStaffId: (staffId: string) => void;
-  loginStaffByPin: (pinCode: string) => ActionResult<StaffUser>;
-  logoutStaff: () => void;
+  loginStaffByPin: (pinCode: string) => Promise<ActionResult<StaffUser>>;
+  logoutStaff: () => Promise<void>;
+  requestCustomerOtp: (mode: "phone" | "nationalId", identifier: string) => Promise<ActionResult<string>>;
+  verifyCustomerOtp: (mode: "phone" | "nationalId", identifier: string, code: string) => Promise<ActionResult<{ customerId: string }>>;
+  logoutCustomer: () => Promise<void>;
 
   // Categories
   addCategory: (name: string) => ActionResult<Category>;
@@ -96,8 +173,39 @@ interface StoreContextValue {
   deleteCategory: (id: string) => ActionResult;
 
   // Meals
-  addMeal: (input: { categoryId: string; name: string; defaultWeightGrams: number; directPrice: number; description?: string; imageUrl?: string }) => ActionResult<Meal>;
-  updateMeal: (id: string, updates: Partial<Pick<Meal, "categoryId" | "name" | "defaultWeightGrams" | "directPrice" | "description" | "imageUrl" | "isActive">>) => ActionResult;
+  addMeal: (input: {
+    categoryId: string;
+    name: string;
+    defaultWeightGrams: number;
+    directPrice: number;
+    calories?: number;
+    proteinGrams?: number;
+    carbsGrams?: number;
+    fatGrams?: number;
+    allergens?: string[];
+    description?: string;
+    imageUrl?: string;
+  }) => ActionResult<Meal>;
+  updateMeal: (
+    id: string,
+    updates: Partial<
+      Pick<
+        Meal,
+        | "categoryId"
+        | "name"
+        | "defaultWeightGrams"
+        | "directPrice"
+        | "calories"
+        | "proteinGrams"
+        | "carbsGrams"
+        | "fatGrams"
+        | "allergens"
+        | "description"
+        | "imageUrl"
+        | "isActive"
+      >
+    >
+  ) => ActionResult;
   deleteMeal: (id: string) => ActionResult;
 
   // Customers & Subscriptions Edit (Admin)
@@ -141,7 +249,7 @@ interface StoreContextValue {
     customerId: string,
     packageId: string,
     onlinePayment?: { ref?: string; method?: string; paidAmount?: number }
-  ) => ActionResult<RenewalRequest>;
+  ) => Promise<ActionResult<RenewalRequest>>;
   submitCustomerRegistration: (input: {
     fullName: string;
     nationalId: string;
@@ -151,7 +259,10 @@ interface StoreContextValue {
     onlinePaymentRef?: string;
     onlinePaymentMethod?: string;
     onlinePaidAmount?: number;
-  }) => ActionResult<RenewalRequest>;
+    privacyAccepted?: boolean;
+    healthAccepted?: boolean;
+    marketingOptIn?: boolean;
+  }) => Promise<ActionResult<RenewalRequest>>;
   approveRenewalRequest: (
     requestId: string,
     payment: { paidAmount: number; paymentMethod: PaymentMethod }
@@ -162,7 +273,7 @@ interface StoreContextValue {
     type: ComplaintType;
     subject: string;
     message: string;
-  }) => ActionResult<CustomerComplaint>;
+  }) => Promise<ActionResult<CustomerComplaint>>;
   replyToComplaint: (
     complaintId: string,
     updates: { status: ComplaintStatus; staffReply: string }
@@ -170,7 +281,7 @@ interface StoreContextValue {
   rateComplaintSolution: (
     complaintId: string,
     rating: { rating: number; comment?: string }
-  ) => ActionResult;
+  ) => Promise<ActionResult>;
   updatePaymentGatewaySettings: (settings: PaymentGatewaySettings) => ActionResult;
   updateThemeSettings: (theme: ThemeSettings) => ActionResult;
   createDirectSale: (input: {
@@ -194,15 +305,15 @@ interface StoreContextValue {
     senderSubscriptionId: string;
     mealId: string;
     friendIdentifier: string;
-  }) => ActionResult;
-  requestMealSelection: (subscriptionId: string, customerId: string, mealId: string, quantity?: number) => ActionResult<MealRequest>;
+  }) => Promise<ActionResult>;
+  requestMealSelection: (subscriptionId: string, customerId: string, mealId: string, quantity?: number) => Promise<ActionResult<MealRequest>>;
   approveMealRequest: (requestId: string) => ActionResult;
   rejectMealRequest: (requestId: string) => ActionResult;
 
   // Staff & Settings
   addStaffUser: (input: { fullName: string; email: string; role: StaffRole; pinCode: string }) => ActionResult<StaffUser>;
   updateStaffRole: (id: string, role: StaffRole) => ActionResult;
-  updateStaffPin: (id: string, pinCode: string) => ActionResult;
+  updateStaffPin: (id: string, pinCode: string) => Promise<ActionResult>;
   toggleStaffActive: (id: string) => ActionResult;
   updateRestaurantWhatsapp: (phone: string) => ActionResult;
 
@@ -271,23 +382,11 @@ function mergeCarriedOverQuotas(
 }
 
 function normalizeDb(parsed: Partial<AppDatabase>): AppDatabase {
-  const baseStaff = parsed.staff && parsed.staff.length > 0 ? parsed.staff : INITIAL_SEED.staff;
-  const normalizedStaff = baseStaff.map((s, idx) => {
-    const isPrimaryAdmin = s.id === "staff-1";
-    return {
-      ...s,
-      role: isPrimaryAdmin ? ("admin" as const) : s.role,
-      isActive: isPrimaryAdmin ? true : s.isActive,
-      pinCode: s.pinCode || (isPrimaryAdmin ? "1111" : idx === 1 ? "2222" : "3333"),
-    };
-  });
-  if (!normalizedStaff.some((s) => s.role === "admin" && s.isActive)) {
-    normalizedStaff.unshift(INITIAL_SEED.staff[0]);
-  }
+  const baseStaff = parsed.staff && parsed.staff.length > 0 ? parsed.staff : [];
   return {
-    ...INITIAL_SEED,
+    ...buildEmptyPublicDb(),
     ...parsed,
-    staff: normalizedStaff,
+    staff: baseStaff,
     mealRequests: parsed.mealRequests ?? [],
     renewalRequests: parsed.renewalRequests ?? [],
     complaints: parsed.complaints ?? [],
@@ -297,188 +396,156 @@ function normalizeDb(parsed: Partial<AppDatabase>): AppDatabase {
       return {
         ...m,
         directPrice: m.directPrice ?? seedMeal?.directPrice ?? 35,
+        calories: m.calories ?? seedMeal?.calories,
+        proteinGrams: m.proteinGrams ?? seedMeal?.proteinGrams,
+        carbsGrams: m.carbsGrams ?? seedMeal?.carbsGrams,
+        fatGrams: m.fatGrams ?? seedMeal?.fatGrams,
+        allergens: m.allergens ?? seedMeal?.allergens,
       };
     }),
     promotions: parsed.promotions ?? INITIAL_SEED.promotions,
-    taxInvoices: parsed.taxInvoices ?? INITIAL_SEED.taxInvoices,
-    receiptVouchers: parsed.receiptVouchers ?? INITIAL_SEED.receiptVouchers,
+    taxInvoices: parsed.taxInvoices ?? [],
+    receiptVouchers: parsed.receiptVouchers ?? [],
     businessProfile: parsed.businessProfile ?? INITIAL_SEED.businessProfile,
     paymentGateway: parsed.paymentGateway ?? INITIAL_SEED.paymentGateway,
     themeSettings: parsed.themeSettings ?? INITIAL_SEED.themeSettings,
-    subscriptions: (parsed.subscriptions ?? INITIAL_SEED.subscriptions).map((sub) => ({
+    subscriptions: (parsed.subscriptions ?? []).map((sub) => ({
       ...sub,
       totalAmount: sub.totalAmount ?? 0,
       paidAmount: sub.paidAmount ?? (sub.totalAmount ?? 0),
       paymentStatus: sub.paymentStatus ?? "paid",
     })),
     restaurantWhatsapp: parsed.restaurantWhatsapp ?? INITIAL_SEED.restaurantWhatsapp,
+    auditLogs: parsed.auditLogs ?? [],
+    otpPreviews: parsed.otpPreviews ?? [],
   };
 }
 
-function safeLocalStorageSet(data: AppDatabase): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // If localStorage quota is exceeded (e.g. large base64 images), store a lightweight copy without imageUrl
-    try {
-      const compact: AppDatabase = {
-        ...data,
-        customers: data.customers.map((c) => ({ ...c, imageUrl: undefined })),
-        meals: data.meals.map((m) => ({ ...m, imageUrl: undefined })),
-        packages: data.packages.map((p) => ({ ...p, imageUrl: undefined })),
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
-    } catch {
-      // ignore if storage is completely unavailable
-    }
-  }
-}
-
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [db, setDb] = useState<AppDatabase>(INITIAL_SEED);
+  const [db, setDb] = useState<AppDatabase>(() => buildEmptyPublicDb());
   const [hydrated, setHydrated] = useState(false);
-  const [activeStaffId, setActiveStaffIdState] = useState<string>(INITIAL_SEED.staff[0].id);
+  const [isOnline, setIsOnline] = useState(true);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [activeStaffId, setActiveStaffIdState] = useState<string>("");
   const [staffAuthenticated, setStaffAuthenticated] = useState<boolean>(false);
-  const dbRef = useRef<AppDatabase>(INITIAL_SEED);
-  const lastUpdatedRef = useRef<string>(INITIAL_SEED.lastUpdatedAt);
+  const [loggedCustomerId, setLoggedCustomerId] = useState<string | null>(null);
+  const [sessionStaffMeta, setSessionStaffMeta] = useState<{
+    id: string;
+    role: StaffRole;
+    fullName: string;
+  } | null>(null);
+
+  const dbRef = useRef<AppDatabase>(buildEmptyPublicDb());
+  const lastUpdatedRef = useRef<string>(SEED_LAST_UPDATED_AT);
   const pendingSavesRef = useRef<number>(0);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const clearSyncError = useCallback(() => setSyncError(null), []);
 
   const applyExternalDb = useCallback((incoming: AppDatabase) => {
     const norm = normalizeDb(incoming);
     dbRef.current = norm;
     lastUpdatedRef.current = norm.lastUpdatedAt;
     setDb(norm);
-    safeLocalStorageSet(norm);
-    void idbSaveAppState(norm);
   }, []);
 
-  // Load initial state from IndexedDB + localStorage + shared server database (/api/db)
+  const refreshSessionData = useCallback(async () => {
+    try {
+      const sessionRes = await fetch("/api/auth/session", { cache: "no-store" });
+      const sessionData = sessionRes.ok
+        ? ((await sessionRes.json()) as {
+            staff?: { id: string; role: StaffRole; fullName: string } | null;
+            customer?: { id: string } | null;
+          })
+        : { staff: null, customer: null };
+
+      if (sessionData.staff) {
+        setStaffAuthenticated(true);
+        setSessionStaffMeta(sessionData.staff);
+        setActiveStaffIdState(sessionData.staff.id);
+      } else {
+        setStaffAuthenticated(false);
+        setSessionStaffMeta(null);
+      }
+
+      setLoggedCustomerId(sessionData.customer?.id ?? null);
+
+      if (sessionData.staff || sessionData.customer) {
+        const dbRes = await fetch("/api/db", { cache: "no-store" });
+        if (dbRes.ok) {
+          const serverData = (await dbRes.json()) as AppDatabase;
+          if (serverData && Array.isArray(serverData.meals)) {
+            applyExternalDb(serverData);
+            return;
+          }
+        }
+      }
+
+      const pubRes = await fetch("/api/public/catalog", { cache: "no-store" });
+      if (pubRes.ok) {
+        const pubData = (await pubRes.json()) as PublicCatalogPayload;
+        applyExternalDb(buildEmptyPublicDb(pubData));
+      }
+    } catch {
+      setSyncError("تعذر الاتصال بالخادم حالياً. يرجى التحقق من اتصال الإنترنت.");
+    }
+  }, [applyExternalDb]);
+
+  // Purge legacy insecure browser storage and load session-scoped state
   useEffect(() => {
+    purgeLegacyBrowserCaches();
     let active = true;
 
-    const loadAll = async () => {
-      let bestLocal: AppDatabase | null = null;
-
-      try {
-        const savedStaff = localStorage.getItem(STAFF_SESSION_KEY);
-        if (savedStaff) setActiveStaffIdState(savedStaff);
-        const savedAuth = sessionStorage.getItem(STAFF_AUTH_KEY);
-        if (savedAuth === "true") setStaffAuthenticated(true);
-
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved) as AppDatabase;
-          if (parsed && Array.isArray(parsed.customers) && Array.isArray(parsed.meals)) {
-            bestLocal = normalizeDb(parsed);
-          }
-        }
-      } catch {
-        // ignore localStorage read errors
-      }
-
-      const idbData = await idbLoadAppState();
-      if (idbData && Array.isArray(idbData.customers) && Array.isArray(idbData.meals)) {
-        const normIdb = normalizeDb(idbData);
-        if (!bestLocal || normIdb.lastUpdatedAt > bestLocal.lastUpdatedAt) {
-          bestLocal = normIdb;
-        }
-      }
-
-      if (active && bestLocal) {
-        dbRef.current = bestLocal;
-        lastUpdatedRef.current = bestLocal.lastUpdatedAt;
-        setDb(bestLocal);
-      }
-
-      try {
-        const res = await fetch("/api/db", { cache: "no-store" });
-        const serverData = res.ok ? ((await res.json()) as AppDatabase | null) : null;
-        if (active && serverData && Array.isArray(serverData.customers)) {
-          if (pendingSavesRef.current > 0) return;
-          const serverIsSeed = serverData.lastUpdatedAt === SEED_LAST_UPDATED_AT;
-          const localIsNewer =
-            Boolean(bestLocal) &&
-            (serverIsSeed ||
-              (serverData.lastUpdatedAt &&
-                lastUpdatedRef.current > serverData.lastUpdatedAt));
-
-          if (localIsNewer && bestLocal) {
-            // Local cache/IndexedDB has newer user data (e.g. serverless cold start returned seed) — push local up
-            fetch("/api/db", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              keepalive: true,
-              body: JSON.stringify({
-                ...dbRef.current,
-                clientBaseUpdatedAt: serverData.lastUpdatedAt,
-              }),
-            }).catch(() => {});
-          } else {
-            applyExternalDb(serverData);
-          }
-        }
-      } catch {
-        // Offline/fallback already handled by IndexedDB/localStorage
-      } finally {
-        if (active) setHydrated(true);
-      }
+    const init = async () => {
+      await refreshSessionData();
+      if (active) setHydrated(true);
     };
-
-    void loadAll();
+    void init();
 
     return () => {
       active = false;
     };
-  }, [applyExternalDb]);
+  }, [refreshSessionData]);
 
-  // Multi-device & multi-tab realtime sync (/api/db polling + Supabase Realtime + BroadcastChannel)
+  // Network online/offline listeners
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    queueMicrotask(() => setIsOnline(navigator.onLine));
+    const onOnline = () => {
+      setIsOnline(true);
+      setSyncError(null);
+      void refreshSessionData();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [refreshSessionData]);
+
+  // Authenticated-only sync (no 3s anonymous polling, no client-side Supabase Realtime leak)
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
       channel = new BroadcastChannel(CHANNEL_NAME);
       channel.onmessage = (event) => {
-        if (event.data?.type === "DB_SYNC" && event.data?.payload) {
+        if (event.data?.type === "DB_SYNC" && event.data?.payload && (staffAuthenticated || loggedCustomerId)) {
           if (pendingSavesRef.current > 0) return;
           applyExternalDb(event.data.payload as AppDatabase);
         }
       };
     }
 
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY && e.newValue && pendingSavesRef.current === 0) {
-        try {
-          applyExternalDb(JSON.parse(e.newValue) as AppDatabase);
-        } catch {
-          // ignore
-        }
-      }
-    };
-    window.addEventListener("storage", handleStorage);
-
-    const syncFromServer = () => {
+    const syncIfAuthenticated = () => {
+      if (!staffAuthenticated && !loggedCustomerId) return;
       if (document.visibilityState !== "visible" || pendingSavesRef.current > 0) return;
       fetch("/api/db", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((serverData: AppDatabase | null) => {
-          if (!serverData || !Array.isArray(serverData.customers)) return;
+          if (!serverData || !Array.isArray(serverData.meals)) return;
           if (pendingSavesRef.current > 0) return;
-          if (
-            serverData.lastUpdatedAt === SEED_LAST_UPDATED_AT &&
-            lastUpdatedRef.current > SEED_LAST_UPDATED_AT
-          ) {
-            // Server cold-started with empty seed while browser has real data — restore server from browser
-            fetch("/api/db", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              keepalive: true,
-              body: JSON.stringify({
-                ...dbRef.current,
-                clientBaseUpdatedAt: serverData.lastUpdatedAt,
-              }),
-            }).catch(() => {});
-            return;
-          }
           if (serverData.lastUpdatedAt && serverData.lastUpdatedAt > lastUpdatedRef.current) {
             applyExternalDb(serverData);
           }
@@ -486,42 +553,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .catch(() => {});
     };
 
-    // Poll shared server DB every 3s for cross-device sync and on tab focus
-    const pollId = window.setInterval(syncFromServer, 3000);
-    window.addEventListener("focus", syncFromServer);
-
-    // Optional Supabase Realtime instant push subscription
-    let supaChannel: ReturnType<NonNullable<typeof supabase>["channel"]> | null = null;
-    if (isSupabaseConfigured && supabase) {
-      supaChannel = supabase
-        .channel("rajeem_app_state_realtime")
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "app_state", filter: "id=eq.main" },
-          (payload) => {
-            const newRow = payload.new as { data?: AppDatabase } | undefined;
-            if (
-              pendingSavesRef.current === 0 &&
-              newRow?.data &&
-              newRow.data.lastUpdatedAt !== lastUpdatedRef.current
-            ) {
-              applyExternalDb(newRow.data);
-            }
-          }
-        )
-        .subscribe();
-    }
+    const pollId =
+      staffAuthenticated || loggedCustomerId
+        ? window.setInterval(syncIfAuthenticated, 20000)
+        : null;
+    window.addEventListener("focus", syncIfAuthenticated);
 
     return () => {
       channel?.close();
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener("focus", syncFromServer);
-      window.clearInterval(pollId);
-      if (supaChannel && supabase) {
-        supabase.removeChannel(supaChannel);
-      }
+      window.removeEventListener("focus", syncIfAuthenticated);
+      if (pollId !== null) window.clearInterval(pollId);
     };
-  }, [applyExternalDb]);
+  }, [applyExternalDb, staffAuthenticated, loggedCustomerId]);
 
   // Apply theme settings to document root
   useEffect(() => {
@@ -544,8 +587,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       lastUpdatedRef.current = next.lastUpdatedAt;
       setDb(next);
 
-      safeLocalStorageSet(next);
-      void idbSaveAppState(next);
       try {
         if (typeof BroadcastChannel !== "undefined") {
           const channel = new BroadcastChannel(CHANNEL_NAME);
@@ -566,9 +607,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             body: JSON.stringify({ ...next, clientBaseUpdatedAt: baseUpdatedAt }),
           });
           if (!res.ok) {
-            console.error("[StoreProvider] Failed to persist DB:", res.status);
+            const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+            setSyncError(errJson.error || "تعذر حفظ التغييرات على الخادم. يرجى المحاولة مرة أخرى.");
             return;
           }
+          setSyncError(null);
           const result = (await res.json()) as {
             ok?: boolean;
             lastUpdatedAt?: string;
@@ -578,8 +621,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             applyExternalDb(result.db);
           }
         })
-        .catch((err) => {
-          console.error("[StoreProvider] Network error persisting DB:", err);
+        .catch(() => {
+          setSyncError("فشل الاتصال بالخادم أثناء حفظ البيانات. تأكد من الاتصال بالإنترنت.");
         })
         .finally(() => {
           pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
@@ -588,65 +631,169 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [applyExternalDb]
   );
 
-  const activeStaff = useMemo(() => {
-    return db.staff.find((s) => s.id === activeStaffId && s.isActive) ?? db.staff[0];
-  }, [db.staff, activeStaffId]);
+  const activeStaff = useMemo((): StaffUser => {
+    const matched = db.staff.find((s) => s.id === activeStaffId && s.isActive);
+    if (matched) return matched;
+    if (sessionStaffMeta) {
+      return {
+        id: sessionStaffMeta.id,
+        fullName: sessionStaffMeta.fullName,
+        email: "",
+        role: sessionStaffMeta.role,
+        pinCode: "",
+        isActive: true,
+        createdAt: "",
+      };
+    }
+    return (
+      db.staff[0] ?? {
+        id: "guest",
+        fullName: "مستخدم",
+        email: "",
+        role: "kitchen",
+        pinCode: "",
+        isActive: false,
+        createdAt: "",
+      }
+    );
+  }, [db.staff, activeStaffId, sessionStaffMeta]);
 
   const permissions = useMemo(() => {
-    return ROLE_PERMISSIONS[activeStaff.role] ?? ROLE_PERMISSIONS.admin;
-  }, [activeStaff.role]);
+    if (!staffAuthenticated) {
+      return {
+        manageCatalog: false,
+        managePackages: false,
+        manageFinance: false,
+        managePromotions: false,
+        manageComplaints: false,
+        editCustomerAndSub: false,
+        createSubscription: false,
+        recordMeal: false,
+        manageStaff: false,
+      };
+    }
+    return ROLE_PERMISSIONS[activeStaff.role] ?? ROLE_PERMISSIONS.kitchen;
+  }, [staffAuthenticated, activeStaff.role]);
 
   const setActiveStaffId = useCallback((staffId: string) => {
     setActiveStaffIdState(staffId);
-    try {
-      localStorage.setItem(STAFF_SESSION_KEY, staffId);
-    } catch {
-      // ignore
-    }
   }, []);
 
   const loginStaffByPin = useCallback(
-    (pinCode: string): ActionResult<StaffUser> => {
+    async (pinCode: string): Promise<ActionResult<StaffUser>> => {
       const trimmed = pinCode.trim();
       if (!trimmed) return { ok: false, error: "يرجى إدخال رمز الدخول." };
 
-      // Ensure admin PIN 1111 always grants full admin access
-      let found =
-        trimmed === "1111"
-          ? db.staff.find((s) => s.isActive && s.role === "admin" && s.pinCode === "1111") ??
-            db.staff.find((s) => s.isActive && s.role === "admin") ??
-            INITIAL_SEED.staff[0]
-          : db.staff.find((s) => s.isActive && s.pinCode === trimmed);
-
-      if (!found) {
-        return { ok: false, error: "رمز الدخول غير صحيح أو الحساب معطل." };
-      }
-
-      if (trimmed === "1111" && found.role !== "admin") {
-        found = { ...found, role: "admin", isActive: true, pinCode: "1111" };
-      }
-
-      setActiveStaffIdState(found.id);
-      setStaffAuthenticated(true);
       try {
-        localStorage.setItem(STAFF_SESSION_KEY, found.id);
-        sessionStorage.setItem(STAFF_AUTH_KEY, "true");
+        const res = await fetch("/api/auth/staff", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pinCode: trimmed }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          staff?: StaffUser;
+        };
+        if (!res.ok || !data.ok || !data.staff) {
+          return { ok: false, error: data.error ?? "رمز الدخول غير صحيح أو الحساب معطل." };
+        }
+        setSessionStaffMeta({
+          id: data.staff.id,
+          role: data.staff.role,
+          fullName: data.staff.fullName,
+        });
+        setActiveStaffIdState(data.staff.id);
+        setStaffAuthenticated(true);
+        await refreshSessionData();
+        return { ok: true, data: data.staff };
       } catch {
-        // ignore
+        return { ok: false, error: "تعذر الاتصال بالخادم للتحقق من رمز الدخول." };
       }
-      return { ok: true, data: found };
     },
-    [db.staff]
+    [refreshSessionData]
   );
 
-  const logoutStaff = useCallback(() => {
+  const logoutStaff = useCallback(async () => {
     setStaffAuthenticated(false);
+    setSessionStaffMeta(null);
+    purgeLegacyBrowserCaches();
     try {
-      sessionStorage.removeItem(STAFF_AUTH_KEY);
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "staff" }),
+      });
     } catch {
       // ignore
     }
-  }, []);
+    await refreshSessionData();
+  }, [refreshSessionData]);
+
+  const requestCustomerOtp = useCallback(
+    async (mode: "phone" | "nationalId", identifier: string): Promise<ActionResult<string>> => {
+      try {
+        const res = await fetch("/api/auth/customer/request-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, identifier }),
+        });
+        const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error ?? "تعذر إرسال رمز التحقق." };
+        }
+        return { ok: true, data: data.message ?? "" };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم." };
+      }
+    },
+    []
+  );
+
+  const verifyCustomerOtp = useCallback(
+    async (
+      mode: "phone" | "nationalId",
+      identifier: string,
+      code: string
+    ): Promise<ActionResult<{ customerId: string }>> => {
+      try {
+        const res = await fetch("/api/auth/customer/verify-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, identifier, code }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          customerId?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.customerId) {
+          return { ok: false, error: data.error ?? "رمز التحقق غير صحيح." };
+        }
+        setLoggedCustomerId(data.customerId);
+        await refreshSessionData();
+        return { ok: true, data: { customerId: data.customerId } };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم." };
+      }
+    },
+    [refreshSessionData]
+  );
+
+  const logoutCustomer = useCallback(async () => {
+    setLoggedCustomerId(null);
+    purgeLegacyBrowserCaches();
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "customer" }),
+      });
+    } catch {
+      // ignore
+    }
+    await refreshSessionData();
+  }, [refreshSessionData]);
 
   // --- Categories ---
   const addCategory = useCallback(
@@ -697,7 +844,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // --- Meals ---
   const addMeal = useCallback(
-    (input: { categoryId: string; name: string; defaultWeightGrams: number; directPrice: number; description?: string; imageUrl?: string }): ActionResult<Meal> => {
+    (input: {
+      categoryId: string;
+      name: string;
+      defaultWeightGrams: number;
+      directPrice: number;
+      calories?: number;
+      proteinGrams?: number;
+      carbsGrams?: number;
+      fatGrams?: number;
+      allergens?: string[];
+      description?: string;
+      imageUrl?: string;
+    }): ActionResult<Meal> => {
       const name = input.name.trim();
       if (!name) return { ok: false, error: "يرجى إدخال اسم الوجبة." };
       if (!input.categoryId) return { ok: false, error: "يرجى اختيار التصنيف." };
@@ -710,6 +869,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         name,
         defaultWeightGrams: input.defaultWeightGrams,
         directPrice: input.directPrice,
+        calories: input.calories,
+        proteinGrams: input.proteinGrams,
+        carbsGrams: input.carbsGrams,
+        fatGrams: input.fatGrams,
+        allergens: input.allergens,
         description: input.description?.trim(),
         imageUrl: input.imageUrl?.trim() || undefined,
         isActive: true,
@@ -724,7 +888,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const updateMeal = useCallback(
     (
       id: string,
-      updates: Partial<Pick<Meal, "categoryId" | "name" | "defaultWeightGrams" | "directPrice" | "description" | "imageUrl" | "isActive">>
+      updates: Partial<
+        Pick<
+          Meal,
+          | "categoryId"
+          | "name"
+          | "defaultWeightGrams"
+          | "directPrice"
+          | "calories"
+          | "proteinGrams"
+          | "carbsGrams"
+          | "fatGrams"
+          | "allergens"
+          | "description"
+          | "imageUrl"
+          | "isActive"
+        >
+      >
     ): ActionResult => {
       commitDb((prev) => ({
         ...prev,
@@ -773,6 +953,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (input.durationDays <= 0) {
         return { ok: false, error: "عدد أيام الاشتراك يجب أن يكون أكبر من صفر." };
       }
+      const dateCheck = validateDateRange(input.startDate, input.endDate);
+      if (!dateCheck.ok) {
+        return { ok: false, error: dateCheck.error };
+      }
 
       let targetCustomerId = input.customerId;
       let customerToAdd: Customer | null = null;
@@ -781,11 +965,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!input.newCustomer?.fullName.trim()) {
           return { ok: false, error: "يرجى إدخال اسم العميل." };
         }
-        if (!input.newCustomer.nationalId.trim() && !input.newCustomer.phone.trim()) {
-          return { ok: false, error: "يرجى إدخال رقم الهوية الوطنية أو رقم الجوال." };
+        const phoneCheck = validateSaudiPhone(input.newCustomer.phone);
+        if (!phoneCheck.ok) {
+          return { ok: false, error: phoneCheck.error };
         }
-        const nid = input.newCustomer.nationalId.trim();
-        const phone = input.newCustomer.phone.trim();
+        const nidCheck = validateNationalId(input.newCustomer.nationalId, false);
+        if (!nidCheck.ok) {
+          return { ok: false, error: nidCheck.error };
+        }
+        const nid = nidCheck.normalized;
+        const phone = phoneCheck.normalized;
         if (nid && db.customers.some((c) => c.nationalId === nid)) {
           return { ok: false, error: "يوجد عميل مسجل بنفس رقم الهوية الوطنية." };
         }
@@ -872,7 +1061,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const targetCustomerObj =
         customerToAdd ?? db.customers.find((c) => c.id === targetCustomerId);
       const vat = calculateVatBreakdown(totalAmount);
-      const invNum = `INV-${1001 + db.taxInvoices.length}`;
+      const invNum = nextSequentialNumber(
+        "INV",
+        db.taxInvoices.map((i) => i.invoiceNumber)
+      );
       const newInvoice: TaxInvoice | null =
         totalAmount > 0
           ? {
@@ -909,7 +1101,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         paidAmount > 0
           ? {
               id: makeId("rv"),
-              voucherNumber: `RV-${1001 + db.receiptVouchers.length}`,
+              voucherNumber: nextSequentialNumber(
+                "RV",
+                db.receiptVouchers.map((v) => v.voucherNumber)
+              ),
               invoiceId: newInvoice?.id,
               subscriptionId: newSub.id,
               customerId: targetCustomerId,
@@ -943,54 +1138,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, data: newSub };
     },
-    [db.customers, db.subscriptions, db.quotas, db.promotions, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff, commitDb]
+    [db.customers, db.subscriptions, db.quotas, db.promotions, db.taxInvoices, db.receiptVouchers, db.businessProfile, activeStaff, commitDb]
   );
 
   const requestSubscriptionRenewal = useCallback(
-    (
-      customerId: string,
+    async (
+      _customerId: string,
       packageId: string,
       onlinePayment?: { ref?: string; method?: string; paidAmount?: number }
-    ): ActionResult<RenewalRequest> => {
-      const existingPending = db.renewalRequests.find(
-        (r) => r.customerId === customerId && r.status === "pending"
-      );
-      if (existingPending) {
-        return {
-          ok: false,
-          error: `لديك طلب تجديد قيد المراجعة بالفعل (${existingPending.packageName}). يرجى انتظار تأكيد السداد من الموظف.`,
+    ): Promise<ActionResult<RenewalRequest>> => {
+      try {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "request_renewal", packageId, onlinePayment }),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: RenewalRequest;
+          db?: AppDatabase;
         };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "تعذر إرسال طلب التجديد." };
+        }
+        if (result.db) applyExternalDb(result.db);
+        return { ok: true, data: result.data };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لإرسال طلب التجديد." };
       }
-
-      const pkg = db.packages.find((p) => p.id === packageId && p.isActive);
-      if (!pkg) return { ok: false, error: "الباقة المختارة غير متاحة حالياً." };
-
-      const req: RenewalRequest = {
-        id: makeId("ren"),
-        customerId,
-        packageId: pkg.id,
-        packageName: pkg.name,
-        price: pkg.price,
-        durationDays: pkg.durationDays,
-        onlinePaymentRef: onlinePayment?.ref,
-        onlinePaymentMethod: onlinePayment?.method,
-        onlinePaidAmount: onlinePayment?.paidAmount,
-        status: "pending",
-        requestedAt: new Date().toISOString(),
-      };
-
-      commitDb((prev) => ({
-        ...prev,
-        renewalRequests: [req, ...prev.renewalRequests],
-      }));
-
-      return { ok: true, data: req };
     },
-    [db.subscriptions, db.renewalRequests, db.packages, commitDb]
+    [applyExternalDb]
   );
 
   const submitCustomerRegistration = useCallback(
-    (input: {
+    async (input: {
       fullName: string;
       nationalId: string;
       phone: string;
@@ -999,74 +1181,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       onlinePaymentRef?: string;
       onlinePaymentMethod?: string;
       onlinePaidAmount?: number;
-    }): ActionResult<RenewalRequest> => {
-      const fullName = input.fullName.trim();
-      const nationalId = input.nationalId.trim();
-      const phone = input.phone.trim();
-
-      if (!fullName) return { ok: false, error: "يرجى إدخال الاسم الكامل." };
-      if (!phone && !nationalId) {
-        return { ok: false, error: "يرجى إدخال رقم الجوال أو رقم الهوية الوطنية." };
-      }
-      if (phone && db.customers.some((c) => c.phone === phone)) {
-        return {
-          ok: false,
-          error: "رقم الجوال مسجل مسبقاً. يرجى تسجيل الدخول كمشترك حالي.",
+      privacyAccepted?: boolean;
+      healthAccepted?: boolean;
+      marketingOptIn?: boolean;
+    }): Promise<ActionResult<RenewalRequest>> => {
+      try {
+        const res = await fetch("/api/public/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          request?: RenewalRequest;
         };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "تعذر إرسال طلب التسجيل." };
+        }
+        return { ok: true, data: result.request };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لإرسال طلب التسجيل." };
       }
-      if (nationalId && db.customers.some((c) => c.nationalId === nationalId)) {
-        return {
-          ok: false,
-          error: "رقم الهوية مسجل مسبقاً. يرجى تسجيل الدخول كمشترك حالي.",
-        };
-      }
-      const pendingDup = db.renewalRequests.find(
-        (r) =>
-          r.status === "pending" &&
-          r.isNewCustomer &&
-          ((phone && r.newCustomerData?.phone === phone) ||
-            (nationalId && r.newCustomerData?.nationalId === nationalId))
-      );
-      if (pendingDup) {
-        return {
-          ok: false,
-          error: "يوجد طلب تسجيل قيد المراجعة بالفعل بنفس البيانات. يرجى انتظار موافقة المطعم.",
-        };
-      }
-
-      const pkg = db.packages.find((p) => p.id === input.packageId && p.isActive);
-      if (!pkg) return { ok: false, error: "يرجى اختيار باقة اشتراك متاحة." };
-
-      const tempCustomerId = makeId("cust");
-      const req: RenewalRequest = {
-        id: makeId("ren"),
-        customerId: tempCustomerId,
-        packageId: pkg.id,
-        packageName: pkg.name,
-        price: pkg.price,
-        durationDays: pkg.durationDays,
-        isNewCustomer: true,
-        newCustomerData: {
-          fullName,
-          nationalId,
-          phone,
-          notes: input.notes?.trim(),
-        },
-        onlinePaymentRef: input.onlinePaymentRef,
-        onlinePaymentMethod: input.onlinePaymentMethod,
-        onlinePaidAmount: input.onlinePaidAmount,
-        status: "pending",
-        requestedAt: new Date().toISOString(),
-      };
-
-      commitDb((prev) => ({
-        ...prev,
-        renewalRequests: [req, ...prev.renewalRequests],
-      }));
-
-      return { ok: true, data: req };
     },
-    [db.customers, db.renewalRequests, db.packages, commitDb]
+    []
   );
 
   const approveRenewalRequest = useCallback(
@@ -1142,7 +1280,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const vat = calculateVatBreakdown(totalAmount);
       const newInvoice: TaxInvoice = {
         id: makeId("inv"),
-        invoiceNumber: `INV-${1001 + db.taxInvoices.length}`,
+        invoiceNumber: nextSequentialNumber(
+          "INV",
+          db.taxInvoices.map((i) => i.invoiceNumber)
+        ),
         subscriptionId: newSub.id,
         customerId: req.customerId,
         customerName: customer?.fullName ?? "عميل",
@@ -1171,7 +1312,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         paidAmount > 0
           ? {
               id: makeId("rv"),
-              voucherNumber: `RV-${1001 + db.receiptVouchers.length}`,
+              voucherNumber: nextSequentialNumber(
+                "RV",
+                db.receiptVouchers.map((v) => v.voucherNumber)
+              ),
               invoiceId: newInvoice.id,
               subscriptionId: newSub.id,
               customerId: req.customerId,
@@ -1218,7 +1362,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, data: newSub };
     },
-    [db.renewalRequests, db.packages, db.customers, db.subscriptions, db.quotas, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff.fullName, commitDb]
+    [db.renewalRequests, db.packages, db.customers, db.subscriptions, db.quotas, db.taxInvoices, db.receiptVouchers, db.businessProfile, activeStaff.fullName, commitDb]
   );
 
   const rejectRenewalRequest = useCallback(
@@ -1263,7 +1407,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const voucher: ReceiptVoucher = {
         id: makeId("rv"),
-        voucherNumber: `RV-${1001 + db.receiptVouchers.length}`,
+        voucherNumber: nextSequentialNumber(
+          "RV",
+          db.receiptVouchers.map((v) => v.voucherNumber)
+        ),
         invoiceId: linkedInvoice?.id,
         subscriptionId: sub.id,
         customerId: sub.customerId,
@@ -1295,7 +1442,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, data: voucher };
     },
-    [db.subscriptions, db.customers, db.taxInvoices, db.receiptVouchers.length, activeStaff.fullName, commitDb]
+    [db.subscriptions, db.customers, db.taxInvoices, db.receiptVouchers, activeStaff.fullName, commitDb]
   );
 
   const updateBusinessProfile = useCallback(
@@ -1455,6 +1602,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         subscriptionId,
         mealId,
         quantity: 1,
+        actionType: "return",
         selectedAt: new Date().toISOString(),
         recordedBy: `استرجاع (${activeStaff.fullName})`,
         notes: `استرجاع وجبة ${meal?.name ?? ""} (لم يستلمها العميل)`,
@@ -1500,6 +1648,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         subscriptionId,
         mealId: toMealId,
         quantity: 1,
+        actionType: "swap",
         selectedAt: new Date().toISOString(),
         recordedBy: `استبدال (${activeStaff.fullName})`,
         notes: `استبدال "${fromMeal?.name ?? ""}" بـ "${toMeal?.name ?? ""}"`,
@@ -1520,104 +1669,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const giftMealToFriend = useCallback(
-    (input: {
+    async (input: {
       senderCustomerId: string;
       senderSubscriptionId: string;
       mealId: string;
       friendIdentifier: string;
-    }): ActionResult => {
-      const friendVal = input.friendIdentifier.trim();
-      if (!friendVal) return { ok: false, error: "يرجى إدخال رقم جوال أو هوية الصديق المشترك." };
-
-      const sender = db.customers.find((c) => c.id === input.senderCustomerId);
-      const friend = db.customers.find(
-        (c) =>
-          c.id !== input.senderCustomerId &&
-          (c.phone === friendVal || c.nationalId === friendVal)
-      );
-      if (!friend) {
-        return { ok: false, error: "لم يتم العثور على صديق مشترك بهذا الرقم في النظام." };
+    }): Promise<ActionResult> => {
+      try {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "gift_meal",
+            senderSubscriptionId: input.senderSubscriptionId,
+            mealId: input.mealId,
+            friendIdentifier: input.friendIdentifier,
+          }),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          db?: AppDatabase;
+        };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "تعذر إهداء الوجبة." };
+        }
+        if (result.db) applyExternalDb(result.db);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لإتمام الإهداء." };
       }
-
-      const friendActiveSub = db.subscriptions.find(
-        (s) => s.customerId === friend.id && s.status === "active"
-      );
-      if (!friendActiveSub) {
-        return { ok: false, error: `الصديق (${friend.fullName}) ليس لديه اشتراك نشط حالياً.` };
-      }
-
-      const senderQuota = db.quotas.find(
-        (q) => q.subscriptionId === input.senderSubscriptionId && q.mealId === input.mealId
-      );
-      const meal = db.meals.find((m) => m.id === input.mealId);
-      const pendingCount = db.mealRequests
-        .filter(
-          (r) =>
-            r.subscriptionId === input.senderSubscriptionId &&
-            r.mealId === input.mealId &&
-            r.status === "pending"
-        )
-        .reduce((acc, r) => acc + r.quantity, 0);
-
-      if (!senderQuota || senderQuota.usedCount + pendingCount + 1 > senderQuota.allowedCount) {
-        return { ok: false, error: "رصيدك المتاح من هذه الوجبة غير كافٍ للإهداء." };
-      }
-
-      const existingFriendQuota = db.quotas.find(
-        (q) => q.subscriptionId === friendActiveSub.id && q.mealId === input.mealId
-      );
-
-      const senderLog: MealSelection = {
-        id: makeId("sel"),
-        subscriptionId: input.senderSubscriptionId,
-        mealId: input.mealId,
-        quantity: 1,
-        selectedAt: new Date().toISOString(),
-        recordedBy: `إهداء لصديق (${friend.fullName})`,
-        notes: `تم إهداء وجبة ${meal?.name ?? ""} إلى ${friend.fullName}`,
-      };
-
-      const recipientLog: MealSelection = {
-        id: makeId("sel"),
-        subscriptionId: friendActiveSub.id,
-        mealId: input.mealId,
-        quantity: 1,
-        selectedAt: new Date().toISOString(),
-        recordedBy: `هدية من (${sender?.fullName ?? "مشترك"})`,
-        notes: `هدية وجبة ${meal?.name ?? ""} من ${sender?.fullName ?? "صديق مشترك"}`,
-      };
-
-      commitDb((prev) => ({
-        ...prev,
-        quotas: existingFriendQuota
-          ? prev.quotas.map((q) => {
-              if (q.id === senderQuota.id) return { ...q, usedCount: q.usedCount + 1 };
-              if (q.id === existingFriendQuota.id)
-                return { ...q, allowedCount: q.allowedCount + 1 };
-              return q;
-            })
-          : [
-              ...prev.quotas.map((q) =>
-                q.id === senderQuota.id ? { ...q, usedCount: q.usedCount + 1 } : q
-              ),
-              {
-                id: makeId("q"),
-                subscriptionId: friendActiveSub.id,
-                mealId: input.mealId,
-                allowedCount: 1,
-                usedCount: 0,
-                weightGrams: senderQuota.weightGrams,
-              },
-            ],
-        subscriptions: prev.subscriptions.map((s) =>
-          s.id === friendActiveSub.id ? { ...s, totalMeals: s.totalMeals + 1 } : s
-        ),
-        selections: [senderLog, recipientLog, ...prev.selections],
-      }));
-
-      return { ok: true };
     },
-    [db.customers, db.subscriptions, db.quotas, db.meals, db.mealRequests, commitDb]
+    [applyExternalDb]
   );
 
   const recordMealSelection = useCallback(
@@ -1647,6 +1730,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         subscriptionId,
         mealId,
         quantity,
+        actionType: "issue",
         selectedAt: new Date().toISOString(),
         recordedBy: recordedBy ?? activeStaff.fullName,
       };
@@ -1666,49 +1750,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // --- Meal Requests (Customer requests -> Staff approves before deducting) ---
   const requestMealSelection = useCallback(
-    (subscriptionId: string, customerId: string, mealId: string, quantity = 1): ActionResult<MealRequest> => {
-      const sub = db.subscriptions.find((s) => s.id === subscriptionId && s.customerId === customerId);
-      if (!sub || sub.status !== "active") {
-        return { ok: false, error: "الاشتراك غير نشط حالياً." };
-      }
-
-      const quota = db.quotas.find((q) => q.subscriptionId === subscriptionId && q.mealId === mealId);
-      const meal = db.meals.find((m) => m.id === mealId);
-      const mealName = meal?.name ?? "هذه الوجبة";
-
-      if (!quota) {
-        return { ok: false, error: `وجبة "${mealName}" غير مشمولة في هذا الاشتراك.` };
-      }
-
-      const pendingCount = db.mealRequests
-        .filter((r) => r.subscriptionId === subscriptionId && r.mealId === mealId && r.status === "pending")
-        .reduce((acc, r) => acc + r.quantity, 0);
-
-      if (quota.usedCount + pendingCount + quantity > quota.allowedCount) {
-        return {
-          ok: false,
-          error: `تم الوصول للحد المسموح لوجبة "${mealName}" (المستهلك: ${quota.usedCount}، قيد الانتظار: ${pendingCount}، المسموح: ${quota.allowedCount}).`,
+    async (
+      subscriptionId: string,
+      _customerId: string,
+      mealId: string,
+      quantity = 1
+    ): Promise<ActionResult<MealRequest>> => {
+      try {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "request_meal",
+            subscriptionId,
+            mealId,
+            quantity,
+          }),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: MealRequest;
+          db?: AppDatabase;
         };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "تعذر إرسال طلب الوجبة." };
+        }
+        if (result.db) applyExternalDb(result.db);
+        return { ok: true, data: result.data };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لإرسال طلب الوجبة." };
       }
-
-      const req: MealRequest = {
-        id: makeId("req"),
-        subscriptionId,
-        customerId,
-        mealId,
-        quantity,
-        status: "pending",
-        requestedAt: new Date().toISOString(),
-      };
-
-      commitDb((prev) => ({
-        ...prev,
-        mealRequests: [req, ...prev.mealRequests],
-      }));
-
-      return { ok: true, data: req };
     },
-    [db.subscriptions, db.quotas, db.meals, db.mealRequests, commitDb]
+    [applyExternalDb]
   );
 
   const approveMealRequest = useCallback(
@@ -1734,6 +1808,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         subscriptionId: req.subscriptionId,
         mealId: req.mealId,
         quantity: req.quantity,
+        actionType: "issue",
         selectedAt: new Date().toISOString(),
         recordedBy: `موافقة ${activeStaff.fullName}`,
       };
@@ -1812,21 +1887,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateStaffPin = useCallback(
-    (id: string, pinCode: string): ActionResult => {
+    async (id: string, pinCode: string): Promise<ActionResult> => {
       const trimmed = pinCode.trim();
-      if (trimmed.length < 4) {
-        return { ok: false, error: "يجب أن يتكون رمز الدخول من 4 خانات على الأقل." };
+      if (!/^\d{4,12}$/.test(trimmed)) {
+        return { ok: false, error: "يجب أن يتكون رمز الدخول من 4 إلى 12 رقماً." };
       }
-      if (db.staff.some((s) => s.id !== id && s.pinCode === trimmed)) {
-        return { ok: false, error: "رمز الدخول مستخدم لموظف آخر." };
+      try {
+        const res = await fetch("/api/auth/staff/pin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ staffId: id, newPin: trimmed }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error ?? "تعذر تحديث رمز الدخول." };
+        }
+        await refreshSessionData();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لتحديث رمز الدخول." };
       }
-      commitDb((prev) => ({
-        ...prev,
-        staff: prev.staff.map((s) => (s.id === id ? { ...s, pinCode: trimmed } : s)),
-      }));
-      return { ok: true };
     },
-    [db.staff, commitDb]
+    [refreshSessionData]
   );
 
   const updateRestaurantWhatsapp = useCallback(
@@ -1950,37 +2032,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // --- Complaints & Suggestions ---
   const submitComplaint = useCallback(
-    (input: {
+    async (input: {
       customerId: string;
       type: ComplaintType;
       subject: string;
       message: string;
-    }): ActionResult<CustomerComplaint> => {
-      if (!input.subject.trim() || !input.message.trim()) {
-        return { ok: false, error: "يرجى إدخال عنوان الموضوع وتفاصيل الرسالة." };
+    }): Promise<ActionResult<CustomerComplaint>> => {
+      try {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "submit_complaint",
+            type: input.type,
+            subject: input.subject,
+            message: input.message,
+          }),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: CustomerComplaint;
+          db?: AppDatabase;
+        };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "تعذر إرسال الرسالة." };
+        }
+        if (result.db) applyExternalDb(result.db);
+        return { ok: true, data: result.data };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لإرسال الرسالة." };
       }
-      const customer = db.customers.find((c) => c.id === input.customerId);
-      if (!customer) return { ok: false, error: "لم يتم العثور على حساب العميل." };
-
-      const newComplaint: CustomerComplaint = {
-        id: makeId("cmp"),
-        customerId: customer.id,
-        customerName: customer.fullName,
-        customerPhone: customer.phone,
-        type: input.type,
-        subject: input.subject.trim(),
-        message: input.message.trim(),
-        status: "new",
-        createdAt: new Date().toISOString(),
-      };
-
-      commitDb((prev) => ({
-        ...prev,
-        complaints: [newComplaint, ...prev.complaints],
-      }));
-      return { ok: true, data: newComplaint };
     },
-    [db.customers, commitDb]
+    [applyExternalDb]
   );
 
   const replyToComplaint = useCallback(
@@ -2011,29 +2095,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const rateComplaintSolution = useCallback(
-    (
+    async (
       complaintId: string,
       rating: { rating: number; comment?: string }
-    ): ActionResult => {
-      if (rating.rating < 1 || rating.rating > 5) {
-        return { ok: false, error: "يرجى اختيار تقييم من 1 إلى 5 نجوم." };
+    ): Promise<ActionResult> => {
+      try {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "rate_complaint",
+            complaintId,
+            rating: rating.rating,
+            comment: rating.comment,
+          }),
+        });
+        const result = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          db?: AppDatabase;
+        };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "تعذر حفظ التقييم." };
+        }
+        if (result.db) applyExternalDb(result.db);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لحفظ التقييم." };
       }
-      commitDb((prev) => ({
-        ...prev,
-        complaints: prev.complaints.map((c) =>
-          c.id === complaintId
-            ? {
-                ...c,
-                satisfactionRating: rating.rating,
-                satisfactionComment: rating.comment?.trim(),
-                ratedAt: new Date().toISOString(),
-              }
-            : c
-        ),
-      }));
-      return { ok: true };
     },
-    [commitDb]
+    [applyExternalDb]
   );
 
   const updatePaymentGatewaySettings = useCallback(
@@ -2102,7 +2193,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const invoice: TaxInvoice = {
         id: makeId("inv"),
-        invoiceNumber: `INV-${1001 + db.taxInvoices.length}`,
+        invoiceNumber: nextSequentialNumber(
+          "INV",
+          db.taxInvoices.map((i) => i.invoiceNumber)
+        ),
         saleType: input.saleKind === "staff_free" ? "staff_free" : "direct",
         subscriptionId: saleId,
         customerId: saleId,
@@ -2153,7 +2247,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         totalAmount > 0
           ? {
               id: makeId("rv"),
-              voucherNumber: `RV-${1001 + db.receiptVouchers.length}`,
+              voucherNumber: nextSequentialNumber(
+                "RV",
+                db.receiptVouchers.map((v) => v.voucherNumber)
+              ),
               invoiceId: invoice.id,
               subscriptionId: saleId,
               customerId: saleId,
@@ -2175,34 +2272,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, data: { sale, invoice } };
     },
-    [db.meals, db.taxInvoices.length, db.receiptVouchers.length, db.businessProfile, activeStaff.fullName, commitDb]
+    [db.meals, db.taxInvoices, db.receiptVouchers, db.businessProfile, activeStaff.fullName, commitDb]
   );
 
-  // Periodic automatic browser + server backup
+  // Periodic automatic server backup (only when authenticated as admin)
   useEffect(() => {
-    if (!hydrated || typeof window === "undefined") return;
-    let mins = 30;
-    try {
-      const savedMins = Number(localStorage.getItem(AUTO_BACKUP_INTERVAL_KEY));
-      if (Number.isFinite(savedMins) && savedMins >= 0) mins = savedMins;
-    } catch {
-      // default 30 mins
+    if (!hydrated || !staffAuthenticated || activeStaff.role !== "admin" || typeof window === "undefined") {
+      return;
     }
-    if (mins <= 0) return;
-
-    const runBackup = () => {
+    const timer = window.setInterval(() => {
       if (dbRef.current.lastUpdatedAt === SEED_LAST_UPDATED_AT) return;
-      void idbCreateBackupSnapshot(dbRef.current, "دوري تلقائي");
       fetch("/api/backups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "create", label: "auto" }),
       }).catch(() => {});
-    };
-
-    const timer = window.setInterval(runBackup, mins * 60 * 1000);
+    }, 30 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [hydrated]);
+  }, [hydrated, staffAuthenticated, activeStaff.role]);
 
   const replaceEntireDb = useCallback(
     (newDb: AppDatabase) => {
@@ -2218,13 +2305,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value: StoreContextValue = {
     db,
     hydrated,
-    syncMode: isSupabaseConfigured ? "supabase" : "local-realtime",
+    isOnline,
+    syncError,
+    clearSyncError,
+    refreshSessionData,
+    syncMode: "local-realtime",
     activeStaff,
     staffAuthenticated,
+    loggedCustomerId,
     permissions,
     setActiveStaffId,
     loginStaffByPin,
     logoutStaff,
+    requestCustomerOtp,
+    verifyCustomerOtp,
+    logoutCustomer,
     addCategory,
     updateCategory,
     deleteCategory,

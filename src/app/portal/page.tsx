@@ -42,6 +42,10 @@ export default function CustomerPortalPage() {
   const {
     db,
     hydrated,
+    loggedCustomerId,
+    requestCustomerOtp,
+    verifyCustomerOtp,
+    logoutCustomer,
     requestMealSelection,
     requestSubscriptionRenewal,
     submitCustomerRegistration,
@@ -55,7 +59,8 @@ export default function CustomerPortalPage() {
   const [identifier, setIdentifier] = useState("");
   const [otpStep, setOtpStep] = useState(false);
   const [otpCode, setOtpCode] = useState("");
-  const [loggedCustomerId, setLoggedCustomerId] = useState<string | null>(null);
+  const [otpInfoMessage, setOtpInfoMessage] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [registerSuccess, setRegisterSuccess] = useState<string | null>(null);
 
@@ -65,6 +70,9 @@ export default function CustomerPortalPage() {
     phone: "",
     notes: "",
     packageId: db.packages.find((p) => p.isActive)?.id ?? "",
+    privacyAccepted: false,
+    healthAccepted: false,
+    marketingOptIn: false,
   });
 
   // Payment Gateway Modal target: either "register" or "renew"
@@ -162,71 +170,52 @@ export default function CustomerPortalPage() {
     [db.complaints, loggedCustomer]
   );
 
-  const handleRequestOtp = (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    setOtpInfoMessage(null);
     const val = identifier.trim();
     if (!val) {
       setAuthError("يرجى إدخال رقم الهوية الوطنية أو رقم الجوال.");
       return;
     }
-    const found = db.customers.find((c) =>
-      loginMode === "phone" ? c.phone.trim() === val : c.nationalId.trim() === val
-    );
-    if (!found) {
-      const pendingReg = db.renewalRequests.find(
-        (r) =>
-          r.isNewCustomer &&
-          r.status === "pending" &&
-          (loginMode === "phone"
-            ? r.newCustomerData?.phone?.trim() === val
-            : r.newCustomerData?.nationalId?.trim() === val)
-      );
-      if (pendingReg) {
-        setAuthError(
-          `طلب اشتراكك في باقة "${pendingReg.packageName}" مسجل بالفعل وقيد المراجعة والموافقة من إدارة المطعم. سيتم تفعيل دخولك فور الموافقة.`
-        );
+    setAuthSubmitting(true);
+    try {
+      const res = await requestCustomerOtp(loginMode, val);
+      if (!res.ok) {
+        setAuthError(res.error ?? "تعذر إرسال رمز التحقق.");
         return;
       }
-      const rejectedReg = db.renewalRequests.find(
-        (r) =>
-          r.isNewCustomer &&
-          r.status === "rejected" &&
-          (loginMode === "phone"
-            ? r.newCustomerData?.phone?.trim() === val
-            : r.newCustomerData?.nationalId?.trim() === val)
+      setOtpInfoMessage(
+        res.data ||
+          "إذا كانت البيانات مسجلة في النظام، فقد تم إصدار رمز تحقق صالح لمدة 5 دقائق."
       );
-      if (rejectedReg) {
-        setAuthError("تم رفض طلب التسجيل السابق لهذه البيانات. يمكنك تقديم طلب اشتراك جديد من تبويب «تسجيل مشترك جديد».");
-        return;
-      }
-      setAuthError("لم يتم العثور على حساب مشترك مطابق لهذه البيانات.");
-      return;
+      setOtpStep(true);
+    } finally {
+      setAuthSubmitting(false);
     }
-    setOtpStep(true);
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    if (otpCode.trim() !== "1234") {
-      setAuthError("رمز التحقق غير صحيح. يرجى التأكد من الرمز المرسل إليك.");
-      return;
-    }
-    const val = identifier.trim();
-    const found = db.customers.find((c) =>
-      loginMode === "phone" ? c.phone.trim() === val : c.nationalId.trim() === val
-    );
-    if (found) {
-      setLoggedCustomerId(found.id);
+    setAuthSubmitting(true);
+    try {
+      const res = await verifyCustomerOtp(loginMode, identifier.trim(), otpCode.trim());
+      if (!res.ok) {
+        setAuthError(res.error ?? "رمز التحقق غير صحيح. يرجى التأكد من الرمز المرسل إليك.");
+        return;
+      }
       setOtpStep(false);
       setOtpCode("");
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
-  const handleRequestMeal = (mealId: string) => {
+  const handleRequestMeal = async (mealId: string) => {
     if (!activeSub || !loggedCustomer) return;
-    const res = requestMealSelection(activeSub.id, loggedCustomer.id, mealId, 1);
+    const res = await requestMealSelection(activeSub.id, loggedCustomer.id, mealId, 1);
     if (!res.ok) {
       setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب الوجبة." });
     } else {
@@ -238,7 +227,7 @@ export default function CustomerPortalPage() {
     }
   };
 
-  const handleRenewPackage = (packageId: string) => {
+  const handleRenewPackage = async (packageId: string) => {
     if (!loggedCustomer) return;
     const pkg = db.packages.find((p) => p.id === packageId && p.isActive);
     if (!pkg) return;
@@ -248,7 +237,7 @@ export default function CustomerPortalPage() {
       return;
     }
 
-    const res = requestSubscriptionRenewal(loggedCustomer.id, packageId);
+    const res = await requestSubscriptionRenewal(loggedCustomer.id, packageId);
     if (!res.ok) {
       setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب التجديد." });
     } else {
@@ -292,10 +281,10 @@ export default function CustomerPortalPage() {
             <button
               type="button"
               onClick={() => {
-                setLoggedCustomerId(null);
+                void logoutCustomer();
                 setPortalAlert(null);
               }}
-              className="text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg inline-flex items-center gap-1"
+              className="min-h-11 text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               تسجيل الخروج
@@ -361,12 +350,20 @@ export default function CustomerPortalPage() {
 
             {authTab === "register" ? (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   setAuthError(null);
                   setRegisterSuccess(null);
-                  if (!regForm.fullName.trim() || (!regForm.phone.trim() && !regForm.nationalId.trim())) {
-                    setAuthError("يرجى إدخال الاسم ورقم الجوال أو الهوية الوطنية.");
+                  if (!regForm.fullName.trim() || !regForm.phone.trim()) {
+                    setAuthError("يرجى إدخال الاسم الكامل ورقم الجوال.");
+                    return;
+                  }
+                  if (!regForm.privacyAccepted) {
+                    setAuthError("يجب الموافقة على سياسة الخصوصية وشروط الاشتراك للمتابعة.");
+                    return;
+                  }
+                  if (regForm.notes.trim() && !regForm.healthAccepted) {
+                    setAuthError("يرجى الموافقة على حفظ الملاحظات الغذائية والحساسية لتخصيص وجباتك.");
                     return;
                   }
                   const chosenPkg = db.packages.find(
@@ -380,19 +377,36 @@ export default function CustomerPortalPage() {
                     setPaymentTarget({ mode: "register", pkg: chosenPkg });
                     return;
                   }
-                  const res = submitCustomerRegistration({
-                    fullName: regForm.fullName,
-                    nationalId: regForm.nationalId,
-                    phone: regForm.phone,
-                    notes: regForm.notes,
-                    packageId: chosenPkg.id,
-                  });
-                  if (!res.ok) setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
-                  else {
-                    setRegisterSuccess(
-                      "تم إرسال طلب اشتراكك بنجاح! بانتظار المراجعة والموافقة النهائية من إدارة المطعم."
-                    );
-                    setRegForm({ ...regForm, fullName: "", nationalId: "", phone: "", notes: "" });
+                  setAuthSubmitting(true);
+                  try {
+                    const res = await submitCustomerRegistration({
+                      fullName: regForm.fullName,
+                      nationalId: regForm.nationalId,
+                      phone: regForm.phone,
+                      notes: regForm.notes,
+                      packageId: chosenPkg.id,
+                      privacyAccepted: regForm.privacyAccepted,
+                      healthAccepted: regForm.healthAccepted,
+                      marketingOptIn: regForm.marketingOptIn,
+                    });
+                    if (!res.ok) setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
+                    else {
+                      setRegisterSuccess(
+                        "تم إرسال طلب اشتراكك بنجاح! بانتظار المراجعة والموافقة النهائية من إدارة المطعم."
+                      );
+                      setRegForm({
+                        ...regForm,
+                        fullName: "",
+                        nationalId: "",
+                        phone: "",
+                        notes: "",
+                        privacyAccepted: false,
+                        healthAccepted: false,
+                        marketingOptIn: false,
+                      });
+                    }
+                  } finally {
+                    setAuthSubmitting(false);
                   }
                 }}
                 className="space-y-4"
@@ -401,66 +415,76 @@ export default function CustomerPortalPage() {
                   <h1 className="text-lg font-extrabold text-slate-900">
                     تسجيل اشتراك جديد في رجيم وأكثر
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    أدخل بياناتك واختر الباقة وأكمل الدفع؛ يتفعل الاشتراك بعد موافقة إدارة المطعم
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    أدخل بياناتك واختر الباقة؛ يتفعل الاشتراك بعد تأكيد السداد وموافقة المطعم
                   </p>
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label htmlFor="reg-fullname" className="block text-xs font-semibold text-slate-700 mb-1">
                       الاسم الكامل *
                     </label>
                     <input
+                      id="reg-fullname"
                       type="text"
+                      required
+                      autoComplete="name"
                       value={regForm.fullName}
                       onChange={(e) => setRegForm((f) => ({ ...f, fullName: e.target.value }))}
                       placeholder="مثال: محمد عبدالله السالم"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-700 mb-1">
                       رقم الجوال *
                     </label>
                     <input
-                      type="text"
+                      id="reg-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      autoComplete="tel"
                       value={regForm.phone}
                       onChange={(e) => setRegForm((f) => ({ ...f, phone: e.target.value }))}
                       placeholder="05XXXXXXXX"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      رقم الهوية الوطنية
+                    <label htmlFor="reg-nid" className="block text-xs font-semibold text-slate-700 mb-1">
+                      رقم الهوية الوطنية (اختياري)
                     </label>
                     <input
+                      id="reg-nid"
                       type="text"
+                      inputMode="numeric"
                       value={regForm.nationalId}
                       onChange={(e) => setRegForm((f) => ({ ...f, nationalId: e.target.value }))}
                       placeholder="10XXXXXXXX"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      ملاحظات غذائية أو صحية (اختياري)
+                    <label htmlFor="reg-notes" className="block text-xs font-semibold text-slate-700 mb-1">
+                      ملاحظات غذائية أو حساسية (اختياري)
                     </label>
                     <input
+                      id="reg-notes"
                       type="text"
                       value={regForm.notes}
                       onChange={(e) => setRegForm((f) => ({ ...f, notes: e.target.value }))}
                       placeholder="حساسية طعام أو تفضيلات..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  <span className="block text-xs font-semibold text-slate-700 mb-1.5">
                     اختر الباقة المناسبة *
-                  </label>
+                  </span>
                   <div className="space-y-2">
                     {db.packages
                       .filter((p) => p.isActive)
@@ -487,7 +511,7 @@ export default function CustomerPortalPage() {
                                 <div className="text-xs font-extrabold text-slate-900">
                                   {pkg.name}
                                 </div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                   {pkg.totalMeals} وجبة • {pkg.durationDays} يوم
                                 </div>
                               </div>
@@ -501,13 +525,63 @@ export default function CustomerPortalPage() {
                   </div>
                 </div>
 
+                <div className="space-y-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-700">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={regForm.privacyAccepted}
+                      onChange={(e) =>
+                        setRegForm((f) => ({ ...f, privacyAccepted: e.target.checked }))
+                      }
+                      className="mt-0.5 accent-teal-600 w-4 h-4 shrink-0"
+                    />
+                    <span>
+                      أوافق على{" "}
+                      <Link href="/privacy" target="_blank" className="text-teal-700 font-bold underline">
+                        سياسة الخصوصية وحماية البيانات (PDPL)
+                      </Link>{" "}
+                      وشروط الاشتراك *
+                    </span>
+                  </label>
+
+                  {regForm.notes.trim().length > 0 && (
+                    <label className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regForm.healthAccepted}
+                        onChange={(e) =>
+                          setRegForm((f) => ({ ...f, healthAccepted: e.target.checked }))
+                        }
+                        className="mt-0.5 accent-teal-600 w-4 h-4 shrink-0"
+                      />
+                      <span>
+                        أوافق صراحة على معالجة ملاحظاتي الغذائية والحساسية لغرض تخصيص وجباتي *
+                      </span>
+                    </label>
+                  )}
+
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={regForm.marketingOptIn}
+                      onChange={(e) =>
+                        setRegForm((f) => ({ ...f, marketingOptIn: e.target.checked }))
+                      }
+                      className="mt-0.5 accent-teal-600 w-4 h-4 shrink-0"
+                    />
+                    <span>أوافق على استلام العروض الترويجية والموسمية عبر واتساب (اختياري)</span>
+                  </label>
+                </div>
+
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2"
+                  disabled={authSubmitting}
+                  className="min-h-11 w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <CreditCard className="w-4 h-4" />
                   {db.paymentGateway.isEnabled
-                    ? "المتابعة لبوابة الدفع وإرسال الطلب"
+                    ? "المتابعة لاختيار وسيلة الدفع وإرسال الطلب"
                     : "إرسال طلب الاشتراك للمطعم"}
                 </button>
               </form>
@@ -517,7 +591,7 @@ export default function CustomerPortalPage() {
                   <h1 className="text-xl font-extrabold text-slate-900">
                     تسجيل دخول المشتركين
                   </h1>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-slate-600 mt-1">
                     ادخل برقم الجوال أو رقم الهوية الوطنية لمتابعة اشتراكك ووجباتك
                   </p>
                 </div>
@@ -526,7 +600,7 @@ export default function CustomerPortalPage() {
                   <button
                     type="button"
                     onClick={() => setLoginMode("phone")}
-                    className={`py-2 rounded-lg text-xs font-bold ${
+                    className={`min-h-10 py-2 rounded-lg text-xs font-bold ${
                       loginMode === "phone"
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600"
@@ -537,7 +611,7 @@ export default function CustomerPortalPage() {
                   <button
                     type="button"
                     onClick={() => setLoginMode("nationalId")}
-                    className={`py-2 rounded-lg text-xs font-bold ${
+                    className={`min-h-10 py-2 rounded-lg text-xs font-bold ${
                       loginMode === "nationalId"
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600"
@@ -548,25 +622,29 @@ export default function CustomerPortalPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label htmlFor="login-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
                     {loginMode === "phone" ? "رقم الجوال" : "رقم الهوية الوطنية"}
                   </label>
                   <input
-                    type="text"
+                    id="login-identifier"
+                    type={loginMode === "phone" ? "tel" : "text"}
+                    inputMode="numeric"
+                    required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder={
                       loginMode === "phone" ? "05XXXXXXXX" : "10XXXXXXXX"
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm"
+                  disabled={authSubmitting}
+                  className="min-h-11 w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm cursor-pointer disabled:opacity-60"
                 >
-                  متابعة وإرسال رمز التحقق
+                  {authSubmitting ? "جاري الإرسال..." : "متابعة وإرسال رمز التحقق"}
                 </button>
               </form>
               </>
@@ -575,17 +653,21 @@ export default function CustomerPortalPage() {
                 <div className="bg-teal-50 border border-teal-200 rounded-xl p-3 text-xs text-teal-900 flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                   <span>
-                    تم إرسال رمز تحقق آمن إلى حسابك. (للتجربة استخدم الرمز:{" "}
-                    <strong>1234</strong>)
+                    {otpInfoMessage ||
+                      "تم إصدار رمز تحقق آمن صالح لمدة 5 دقائق. أدخل الرمز المستلم للمتابعة."}
                   </span>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label htmlFor="otp-code-input" className="block text-xs font-semibold text-slate-700 mb-1">
                     رمز التحقق (OTP)
                   </label>
                   <input
+                    id="otp-code-input"
                     type="text"
+                    inputMode="numeric"
+                    required
+                    autoComplete="one-time-code"
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
                     placeholder="أدخل رمز التحقق"
@@ -593,19 +675,34 @@ export default function CustomerPortalPage() {
                   />
                 </div>
 
+                {restaurantWa && (
+                  <a
+                    href={`https://wa.me/${restaurantWa}?text=${encodeURIComponent(
+                      `مرحباً فريق ${db.themeSettings.storeTitle}، أرغب في استلام رمز التحقق (OTP) للدخول إلى حسابي (${identifier}).`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2 rounded-xl bg-green-50 border border-green-200 text-green-800 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    لم يصلك الرمز؟ اطلبه عبر واتساب المطعم
+                  </a>
+                )}
+
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setOtpStep(false)}
-                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold"
+                    className="min-h-11 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold"
                   >
                     رجوع
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold"
+                    disabled={authSubmitting}
+                    className="min-h-11 flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold cursor-pointer disabled:opacity-60"
                   >
-                    تحقق ودخول
+                    {authSubmitting ? "جاري التحقق..." : "تحقق ودخول"}
                   </button>
                 </div>
               </form>
@@ -922,7 +1019,7 @@ export default function CustomerPortalPage() {
             <div className="grid md:grid-cols-2 gap-4">
               {activeSub && (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     if (!loggedCustomer) return;
                     const chosenMealId =
@@ -933,7 +1030,7 @@ export default function CustomerPortalPage() {
                       setPortalAlert({ type: "err", text: "لا توجد وجبات متاحة للإهداء." });
                       return;
                     }
-                    const res = giftMealToFriend({
+                    const res = await giftMealToFriend({
                       senderCustomerId: loggedCustomer.id,
                       senderSubscriptionId: activeSub.id,
                       mealId: chosenMealId,
@@ -1220,10 +1317,10 @@ export default function CustomerPortalPage() {
               </h2>
 
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   if (!loggedCustomer) return;
-                  const res = submitComplaint({
+                  const res = await submitComplaint({
                     customerId: loggedCustomer.id,
                     type: cmpType,
                     subject: cmpSubject,
@@ -1377,8 +1474,8 @@ export default function CustomerPortalPage() {
                               />
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const res = rateComplaintSolution(cmp.id, rDraft);
+                                onClick={async () => {
+                                  const res = await rateComplaintSolution(cmp.id, rDraft);
                                   if (res.ok) {
                                     setPortalAlert({
                                       type: "ok",
@@ -1430,9 +1527,9 @@ export default function CustomerPortalPage() {
           }
           gatewaySettings={db.paymentGateway}
           onCancel={() => setPaymentTarget(null)}
-          onSuccess={(payRes) => {
+          onSuccess={async (payRes) => {
             if (paymentTarget.mode === "register") {
-              const res = submitCustomerRegistration({
+              const res = await submitCustomerRegistration({
                 fullName: regForm.fullName,
                 nationalId: regForm.nationalId,
                 phone: regForm.phone,
@@ -1441,18 +1538,30 @@ export default function CustomerPortalPage() {
                 onlinePaymentRef: payRes.transactionRef,
                 onlinePaymentMethod: payRes.methodLabel,
                 onlinePaidAmount: payRes.paidAmount,
+                privacyAccepted: regForm.privacyAccepted,
+                healthAccepted: regForm.healthAccepted,
+                marketingOptIn: regForm.marketingOptIn,
               });
               setPaymentTarget(null);
               if (!res.ok) {
                 setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
               } else {
                 setRegisterSuccess(
-                  `تم الدفع بنجاح (مرجع: ${payRes.transactionRef}) وإرسال طلب التسجيل. سيتم تفعيل اشتراكك فور الموافقة النهائية من إدارة المطعم.`
+                  `تم إرسال طلب الاشتراك بنجاح (${payRes.transactionRef}). سيتم تفعيل اشتراكك فور الموافقة النهائية من إدارة المطعم.`
                 );
-                setRegForm({ ...regForm, fullName: "", nationalId: "", phone: "", notes: "" });
+                setRegForm({
+                  ...regForm,
+                  fullName: "",
+                  nationalId: "",
+                  phone: "",
+                  notes: "",
+                  privacyAccepted: false,
+                  healthAccepted: false,
+                  marketingOptIn: false,
+                });
               }
             } else if (loggedCustomer) {
-              const res = requestSubscriptionRenewal(
+              const res = await requestSubscriptionRenewal(
                 loggedCustomer.id,
                 paymentTarget.pkg.id,
                 {
@@ -1467,7 +1576,7 @@ export default function CustomerPortalPage() {
               } else {
                 setPortalAlert({
                   type: "ok",
-                  text: `تم الدفع بنجاح (مرجع: ${payRes.transactionRef}) وإرسال طلب التجديد للموافقة النهائية من المطعم.`,
+                  text: `تم إرسال طلب التجديد بنجاح (${payRes.transactionRef}) للموافقة النهائية من المطعم.`,
                 });
               }
             }

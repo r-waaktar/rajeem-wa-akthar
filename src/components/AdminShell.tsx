@@ -27,18 +27,46 @@ import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 
-const NAV_ITEMS = [
-  { href: "/admin", label: "المشتركين والاشتراكات", icon: Users, exact: true },
-  { href: "/admin/pos", label: "البيع المباشر (الكاشير)", icon: ShoppingBag, permissionKey: "recordMeal" as const },
-  { href: "/admin/subscriptions/new", label: "إنشاء اشتراك جديد", icon: PlusCircle, permissionKey: "createSubscription" as const },
-  { href: "/admin/packages", label: "إدارة الباقات", icon: Package, permissionKey: "managePackages" as const },
-  { href: "/admin/catalog", label: "إدارة الوجبات والتصنيفات", icon: UtensilsCrossed, permissionKey: "manageCatalog" as const },
-  { href: "/admin/promotions", label: "العروض الترويجية", icon: Tag, permissionKey: "managePromotions" as const },
-  { href: "/admin/finance", label: "المالية والفواتير والتقارير", icon: Wallet, permissionKey: "manageFinance" as const },
-  { href: "/admin/complaints", label: "الشكاوى والاقتراحات", icon: MessageSquare, permissionKey: "manageComplaints" as const },
-  { href: "/admin/appearance", label: "المظهر والثيمات", icon: Palette, permissionKey: "manageCatalog" as const },
-  { href: "/admin/backups", label: "النسخ الاحتياطي", icon: Database, permissionKey: "manageFinance" as const },
-  { href: "/admin/staff", label: "الموظفين والصلاحيات", icon: Shield, permissionKey: "manageStaff" as const },
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  exact?: boolean;
+  permissionKey?: keyof (typeof import("@/types/database").ROLE_PERMISSIONS)["admin"];
+}
+
+const NAV_GROUPS: { groupLabel: string; items: NavItem[] }[] = [
+  {
+    groupLabel: "التشغيل اليومي",
+    items: [
+      { href: "/admin", label: "المشتركين والاشتراكات", icon: Users, exact: true },
+      { href: "/admin/pos", label: "البيع المباشر (الكاشير)", icon: ShoppingBag, permissionKey: "recordMeal" },
+      { href: "/admin/subscriptions/new", label: "إنشاء اشتراك جديد", icon: PlusCircle, permissionKey: "createSubscription" },
+    ],
+  },
+  {
+    groupLabel: "الكتالوج والعروض",
+    items: [
+      { href: "/admin/packages", label: "إدارة الباقات", icon: Package, permissionKey: "managePackages" },
+      { href: "/admin/catalog", label: "إدارة الوجبات والتصنيفات", icon: UtensilsCrossed, permissionKey: "manageCatalog" },
+      { href: "/admin/promotions", label: "العروض الترويجية", icon: Tag, permissionKey: "managePromotions" },
+    ],
+  },
+  {
+    groupLabel: "المالية والشكاوى",
+    items: [
+      { href: "/admin/finance", label: "المالية والفواتير والتقارير", icon: Wallet, permissionKey: "manageFinance" },
+      { href: "/admin/complaints", label: "الشكاوى والاقتراحات", icon: MessageSquare, permissionKey: "manageComplaints" },
+    ],
+  },
+  {
+    groupLabel: "النظام والصلاحيات",
+    items: [
+      { href: "/admin/appearance", label: "المظهر والثيمات", icon: Palette, permissionKey: "manageCatalog" },
+      { href: "/admin/backups", label: "النسخ الاحتياطي", icon: Database, permissionKey: "manageStaff" },
+      { href: "/admin/staff", label: "الموظفين والصلاحيات", icon: Shield, permissionKey: "manageStaff" },
+    ],
+  },
 ];
 
 function AdminSidebarNav() {
@@ -46,36 +74,45 @@ function AdminSidebarNav() {
   const { permissions } = useStore();
 
   return (
-    <nav className="p-3 flex lg:flex-col gap-1.5 overflow-x-auto">
-      {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const isActive = item.exact
-          ? pathname === item.href || pathname.startsWith("/admin/customers")
-          : pathname.startsWith(item.href);
-        const allowed = item.permissionKey ? permissions[item.permissionKey] : true;
+    <nav aria-label="قائمة لوحة الإدارة" className="p-3 space-y-4 hidden lg:block">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.groupLabel}>
+          <div className="px-3 mb-1.5 text-[11px] font-extrabold text-slate-400">
+            {group.groupLabel}
+          </div>
+          <div className="flex flex-col gap-1">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.exact
+                ? pathname === item.href || pathname.startsWith("/admin/customers")
+                : pathname.startsWith(item.href);
+              const allowed = item.permissionKey ? permissions[item.permissionKey] : true;
 
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors ${
-              isActive
-                ? "bg-emerald-600 text-white shadow-sm"
-                : allowed
-                ? "text-slate-700 hover:bg-slate-100"
-                : "text-slate-400 hover:bg-slate-50"
-            }`}
-          >
-            <Icon className="w-4 h-4 shrink-0" />
-            <span>{item.label}</span>
-            {!allowed && (
-              <span className="mr-auto text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
-                مقيد
-              </span>
-            )}
-          </Link>
-        );
-      })}
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors ${
+                    isActive
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : allowed
+                      ? "text-slate-700 hover:bg-slate-100"
+                      : "text-slate-400 hover:bg-slate-50"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                  {!allowed && (
+                    <span className="mr-auto text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
+                      مقيد
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </nav>
   );
 }
@@ -83,14 +120,20 @@ function AdminSidebarNav() {
 function StaffLoginGate() {
   const { db, loginStaffByPin } = useStore();
   const [pin, setPin] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
-    const res = loginStaffByPin(pin);
-    if (!res.ok) {
-      setErr(res.error ?? "رمز الدخول غير صحيح.");
+    setSubmitting(true);
+    try {
+      const res = await loginStaffByPin(pin);
+      if (!res.ok) {
+        setErr(res.error ?? "رمز الدخول غير صحيح.");
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -100,12 +143,14 @@ function StaffLoginGate() {
         <img
           src={db.themeSettings.logoUrl || "/logo.jpg"}
           alt={db.themeSettings.storeTitle}
+          width={80}
+          height={80}
           className="w-20 h-20 rounded-2xl object-cover mx-auto mb-4 border-2 border-amber-400/70 shadow-md bg-black"
         />
         <h1 className="text-xl font-extrabold text-center text-slate-900">
           دخول لوحة تحكم {db.themeSettings.storeTitle}
         </h1>
-        <p className="text-xs text-slate-500 text-center mt-1 mb-6">
+        <p className="text-xs text-slate-600 text-center mt-1 mb-6">
           هذه المنطقة مخصصة للمدير والموظفين المصرح لهم فقط
         </p>
 
@@ -117,12 +162,15 @@ function StaffLoginGate() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label htmlFor="staff-gate-pin" className="block text-xs font-semibold text-slate-700 mb-1">
               رمز الدخول السري (PIN)
             </label>
             <input
+              id="staff-gate-pin"
               type="password"
               inputMode="numeric"
+              required
+              autoComplete="current-password"
               value={pin}
               onChange={(e) => setPin(e.target.value)}
               placeholder="أدخل رمز الموظف أو المدير"
@@ -133,16 +181,17 @@ function StaffLoginGate() {
 
           <button
             type="submit"
-            className="btn-3d-emerald w-full py-3 rounded-xl font-bold text-sm cursor-pointer"
+            disabled={submitting}
+            className="btn-3d-emerald min-h-11 w-full py-3 rounded-xl font-bold text-sm cursor-pointer disabled:opacity-60"
           >
-            دخول إلى لوحة المطعم
+            {submitting ? "جاري التحقق..." : "دخول إلى لوحة المطعم"}
           </button>
         </form>
 
-        <div className="mt-5 pt-4 border-t border-slate-100 text-[11px] text-slate-400 text-center">
-          الرموز الافتراضية للتجربة: المدير <strong className="text-slate-600">1111</strong> •
-          الاشتراكات <strong className="text-slate-600">2222</strong> • المطبخ{" "}
-          <strong className="text-slate-600">3333</strong>
+        <div className="mt-5 pt-4 border-t border-slate-100 text-center">
+          <Link href="/" className="text-xs font-semibold text-slate-500 hover:text-emerald-700">
+            العودة إلى الصفحة الرئيسية
+          </Link>
         </div>
       </div>
     </div>
@@ -221,7 +270,7 @@ export function AdminShell({
         <div className="mt-auto p-4 border-t border-slate-100 hidden lg:flex flex-col gap-2.5">
           <button
             type="button"
-            onClick={logoutStaff}
+            onClick={() => void logoutStaff()}
             className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-xs transition-colors"
           >
             <LogOut className="w-4 h-4" />
@@ -230,7 +279,11 @@ export function AdminShell({
 
           <button
             type="button"
-            onClick={resetDemoData}
+            onClick={() => {
+              if (window.confirm("هل تريد فعلاً استعادة البيانات التجريبية؟ سيتم استبدال البيانات الحالية.")) {
+                resetDemoData();
+              }
+            }}
             className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-medium transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -290,7 +343,7 @@ export function AdminShell({
                       ? req.newCustomerData.phone
                       : customer?.phone ?? "—";
                   const payState = renewalPayments[req.id] ?? {
-                    paidAmount: req.onlinePaidAmount ?? req.price,
+                    paidAmount: req.onlinePaidAmount ?? 0,
                     method: "mada" as PaymentMethod,
                   };
                   return (

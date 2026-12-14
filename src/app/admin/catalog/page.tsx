@@ -14,6 +14,7 @@ import {
 import { AdminShell } from "@/components/AdminShell";
 import { ImageUploadField } from "@/components/ImageUploadField";
 import { useStore } from "@/lib/store";
+import { COMMON_ALLERGENS } from "@/lib/validation";
 
 export default function CatalogManagementPage() {
   const {
@@ -37,6 +38,9 @@ export default function CatalogManagementPage() {
   const [newMealName, setNewMealName] = useState("");
   const [newMealWeight, setNewMealWeight] = useState(200);
   const [newMealPrice, setNewMealPrice] = useState(35);
+  const [newMealCalories, setNewMealCalories] = useState<string>("350");
+  const [newMealProtein, setNewMealProtein] = useState<string>("35");
+  const [newMealAllergens, setNewMealAllergens] = useState<string[]>([]);
   const [newMealDesc, setNewMealDesc] = useState("");
   const [newMealImage, setNewMealImage] = useState("");
 
@@ -93,6 +97,9 @@ export default function CatalogManagementPage() {
       name: newMealName,
       defaultWeightGrams: Number(newMealWeight),
       directPrice: Number(newMealPrice),
+      calories: newMealCalories ? Number(newMealCalories) : undefined,
+      proteinGrams: newMealProtein ? Number(newMealProtein) : undefined,
+      allergens: newMealAllergens,
       description: newMealDesc,
       imageUrl: newMealImage,
     });
@@ -100,6 +107,7 @@ export default function CatalogManagementPage() {
     setNewMealName("");
     setNewMealDesc("");
     setNewMealImage("");
+    setNewMealAllergens([]);
     setNewMealWeight(200);
     setNewMealPrice(35);
     showMsg("ok", "تمت إضافة الوجبة بنجاح.");
@@ -290,6 +298,59 @@ export default function CatalogManagementPage() {
                   onChange={(e) => setNewMealPrice(Number(e.target.value))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  السعرات الحرارية (سعرة)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={newMealCalories}
+                  onChange={(e) => setNewMealCalories(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  البروتين (جرام)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={newMealProtein}
+                  onChange={(e) => setNewMealProtein(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-600 mb-1.5">
+                مسببات الحساسية (اختياري)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {COMMON_ALLERGENS.map((allergen) => {
+                  const checked = newMealAllergens.includes(allergen);
+                  return (
+                    <button
+                      key={allergen}
+                      type="button"
+                      onClick={() =>
+                        setNewMealAllergens((prev) =>
+                          checked ? prev.filter((a) => a !== allergen) : [...prev, allergen]
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                        checked
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {allergen}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -1,37 +1,59 @@
 import { NextResponse } from "next/server";
-import { getDatabaseStats, readFullDatabase, saveFullDatabase } from "@/lib/sqlite-db";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-import { AppDatabase } from "@/types/database";
+import {
+  getCustomerSessionFromRequest,
+  getStaffSessionFromRequest,
+} from "@/lib/server-auth";
+import {
+  buildCustomerScopedDb,
+  buildStaffScopedDb,
+  getAuthoritativeDb,
+  isServerSupabaseConfigured,
+  saveAuthoritativeDb,
+} from "@/lib/server-db";
+import { getDatabaseStats } from "@/lib/sqlite-db";
+import { AppDatabase, ROLE_PERMISSIONS } from "@/types/database";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  const staffSession = getStaffSessionFromRequest(request);
+  const customerSession = getCustomerSessionFromRequest(request);
+
+  if (!staffSession && !customerSession) {
+    return NextResponse.json(
+      { ok: false, error: "يجب تسجيل الدخول للوصول إلى البيانات." },
+      { status: 401, headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+  }
 
   try {
     if (url.searchParams.get("stats") === "1") {
+      if (!staffSession || staffSession.role !== "admin") {
+        return NextResponse.json(
+          { ok: false, error: "هذه الإحصائيات متاحة لمدير النظام فقط." },
+          { status: 403, headers: { "Cache-Control": "no-store, max-age=0" } }
+        );
+      }
       return NextResponse.json(
-        { ...getDatabaseStats(), supabaseConfigured: isSupabaseConfigured },
+        { ...getDatabaseStats(), supabaseConfigured: isServerSupabaseConfigured() },
         { headers: { "Cache-Control": "no-store, max-age=0" } }
       );
     }
 
-    if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase
-        .from("app_state")
-        .select("data")
-        .eq("id", "main")
-        .maybeSingle();
+    const dbData = await getAuthoritativeDb();
 
-      if (!error && data?.data) {
-        return NextResponse.json(data.data, {
-          headers: { "Cache-Control": "no-store, max-age=0" },
-        });
-      }
+    if (staffSession) {
+      return NextResponse.json(buildStaffScopedDb(dbData, staffSession.role), {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      });
     }
 
-    const dbData = readFullDatabase();
-    return NextResponse.json(dbData, {
-      headers: { "Cache-Control": "no-store, max-age=0" },
-    });
+    if (customerSession) {
+      return NextResponse.json(buildCustomerScopedDb(dbData, customerSession.customerId), {
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      });
+    }
+
+    return NextResponse.json({ ok: false, error: "غير مصرح" }, { status: 401 });
   } catch (err) {
     console.error("[GET /api/db] Error:", err);
     return NextResponse.json(
@@ -42,6 +64,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const staffSession = getStaffSessionFromRequest(request);
+  if (!staffSession) {
+    return NextResponse.json(
+      { ok: false, error: "غير مصرح: يتطلب الحفظ تسجيل دخول الموظف." },
+      { status: 401, headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+  }
+
   try {
     const rawBody = (await request.json()) as AppDatabase & { clientBaseUpdatedAt?: string };
     const { clientBaseUpdatedAt, ...body } = rawBody;
@@ -50,21 +80,38 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Invalid database payload" }, { status: 400 });
     }
 
-    const saved = saveFullDatabase(body as AppDatabase, clientBaseUpdatedAt);
+    const currentServer = await getAuthoritativeDb();
+    const perms = ROLE_PERMISSIONS[staffSession.role];
 
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from("app_state").upsert({
-        id: "main",
-        data: saved,
-        updated_at: saved.lastUpdatedAt,
-      });
-      if (error) {
-        console.error("[POST /api/db] Supabase sync warning:", error.message);
-      }
-    }
+    // Enforce server-side RBAC on restricted collections
+    const safePayload: AppDatabase = {
+      ...body,
+      categories: perms.manageCatalog ? body.categories : currentServer.categories,
+      meals: perms.manageCatalog ? body.meals : currentServer.meals,
+      packages: perms.managePackages ? body.packages : currentServer.packages,
+      promotions: perms.managePromotions ? body.promotions : currentServer.promotions,
+      staff: perms.manageStaff ? body.staff : currentServer.staff,
+      businessProfile: perms.manageFinance ? body.businessProfile : currentServer.businessProfile,
+      paymentGateway: perms.manageFinance ? body.paymentGateway : currentServer.paymentGateway,
+      taxInvoices: perms.manageFinance || perms.createSubscription || perms.recordMeal
+        ? body.taxInvoices
+        : currentServer.taxInvoices,
+      receiptVouchers: perms.manageFinance || perms.createSubscription || perms.recordMeal
+        ? body.receiptVouchers
+        : currentServer.receiptVouchers,
+      directSales: perms.manageFinance || perms.recordMeal
+        ? body.directSales
+        : currentServer.directSales,
+    };
+
+    const saved = await saveAuthoritativeDb(safePayload, clientBaseUpdatedAt);
 
     return NextResponse.json(
-      { ok: true, lastUpdatedAt: saved.lastUpdatedAt, db: saved },
+      {
+        ok: true,
+        lastUpdatedAt: saved.lastUpdatedAt,
+        db: buildStaffScopedDb(saved, staffSession.role),
+      },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (err) {

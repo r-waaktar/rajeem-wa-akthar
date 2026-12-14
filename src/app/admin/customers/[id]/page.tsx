@@ -23,6 +23,7 @@ import {
   Edit3,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { AccessibleModal } from "@/components/AccessibleModal";
 import { ImageUploadField } from "@/components/ImageUploadField";
 import { ReceiptVoucherModal, TaxInvoiceModal } from "@/components/TaxInvoiceModal";
 import { useStore } from "@/lib/store";
@@ -60,6 +61,7 @@ function CustomerDetailContent() {
 
   const [alert, setAlert] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [confirmMealId, setConfirmMealId] = useState<string | null>(null);
+  const [confirmRefundMealId, setConfirmRefundMealId] = useState<string | null>(null);
   const [swapFromMealId, setSwapFromMealId] = useState<string | null>(null);
   const [swapToMealId, setSwapToMealId] = useState<string>("");
 
@@ -328,32 +330,89 @@ function CustomerDetailContent() {
         </form>
       )}
 
-      {/* Staff Approval Modal/Banner for Meal Deduction */}
-      {confirmMealId && (
-        <div className="mb-6 bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="text-sm font-bold text-amber-950">
-            تأكيد صرف الوجبة: هل توافق على صرف وجبة «
-            {db.meals.find((m) => m.id === confirmMealId)?.name ?? "الوجبة"}» وخصمها من رصيد
-            العميل؟
-          </div>
-          <div className="flex items-center gap-2">
+      {/* Centered Accessible Modals for Meal Issue & Refund Confirmation */}
+      <AccessibleModal
+        open={Boolean(confirmMealId)}
+        onClose={() => setConfirmMealId(null)}
+        title="تأكيد صرف الوجبة"
+      >
+        {(() => {
+          const m = db.meals.find((meal) => meal.id === confirmMealId);
+          const matchingAllergens =
+            customer.allergies && m?.allergens
+              ? m.allergens.filter((a) => customer.allergies?.includes(a))
+              : [];
+          return (
+            <div className="space-y-4 text-sm">
+              <p className="text-slate-700 leading-relaxed">
+                هل توافق على صرف وجبة <strong>«{m?.name ?? "الوجبة"}»</strong> وخصمها من رصيد
+                العميل <strong>{customer.fullName}</strong>؟
+              </p>
+              {matchingAllergens.length > 0 && (
+                <div className="bg-rose-50 border border-rose-300 text-rose-900 rounded-xl p-3 text-xs font-bold">
+                  تحذير حساسية: هذه الوجبة تحتوي على ({matchingAllergens.join("، ")}) المسجلة في
+                  ملف حساسية العميل!
+                </div>
+              )}
+              <div className="flex gap-2 justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmMealId(null)}
+                  className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={() => confirmMealId && handleRecordMeal(confirmMealId)}
+                  className="min-h-11 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  موافقة وتأكيد الصرف
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </AccessibleModal>
+
+      <AccessibleModal
+        open={Boolean(confirmRefundMealId)}
+        onClose={() => setConfirmRefundMealId(null)}
+        title="تأكيد استرجاع وجبة"
+      >
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-700 leading-relaxed">
+            هل تريد فعلاً استرجاع وجبة{" "}
+            <strong>
+              «{db.meals.find((m) => m.id === confirmRefundMealId)?.name ?? "الوجبة"}»
+            </strong>{" "}
+            وإعادتها إلى رصيد العميل <strong>{customer.fullName}</strong>؟
+          </p>
+          <div className="flex gap-2 justify-end pt-1">
             <button
               type="button"
-              onClick={() => handleRecordMeal(confirmMealId)}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-            >
-              موافقة وتأكيد الصرف
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmMealId(null)}
-              className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold"
+              onClick={() => setConfirmRefundMealId(null)}
+              className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
             >
               إلغاء
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!activeSub || !confirmRefundMealId) return;
+                const mealName = db.meals.find((m) => m.id === confirmRefundMealId)?.name ?? "الوجبة";
+                const res = refundMealSelection(activeSub.id, confirmRefundMealId);
+                setConfirmRefundMealId(null);
+                if (!res.ok) setAlert({ type: "err", text: res.error ?? "تعذر الاسترجاع" });
+                else setAlert({ type: "ok", text: `تم استرجاع وجبة "${mealName}" وإعادتها لرصيد العميل.` });
+              }}
+              className="min-h-11 px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+            >
+              تأكيد الاسترجاع للرصيد
+            </button>
           </div>
         </div>
-      )}
+      </AccessibleModal>
 
       {/* Prominent Alert Banner */}
       {alert && (
@@ -727,11 +786,7 @@ function CustomerDetailContent() {
                           <>
                             <button
                               type="button"
-                              onClick={() => {
-                                const res = refundMealSelection(activeSub.id, q.mealId);
-                                if (!res.ok) setAlert({ type: "err", text: res.error ?? "تعذر الاسترجاع" });
-                                else setAlert({ type: "ok", text: `تم استرجاع وجبة "${meal?.name}" وإعادتها لرصيد العميل.` });
-                              }}
+                              onClick={() => setConfirmRefundMealId(q.mealId)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold"
                               title="استرجاع وجبة لم يستلمها العميل"
                             >

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/lib/store";
+import { maskNationalId, maskPhone } from "@/lib/validation";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -85,7 +86,15 @@ export default function AdminDashboardPage() {
   }, [db.customers, db.subscriptions, db.quotas, query, statusFilter, todayIso]);
 
   const activeSubsCount = db.subscriptions.filter((s) => s.status === "active").length;
-  const totalSelectionsCount = db.selections.reduce((acc, s) => acc + s.quantity, 0);
+  const totalSelectionsCount = Math.max(
+    0,
+    db.selections.reduce((acc, s) => {
+      if (s.actionType === "return") return acc - s.quantity;
+      if (s.actionType === "swap" || s.actionType === "gift_in") return acc;
+      return acc + s.quantity;
+    }, 0)
+  );
+  const activeOtpPreviews = db.otpPreviews ?? [];
 
   if (!hydrated) {
     return (
@@ -134,6 +143,28 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Active Customer OTP Codes for Reception / WhatsApp Assistance */}
+      {activeOtpPreviews.length > 0 && (
+        <div className="mb-6 bg-teal-50 border border-teal-200 rounded-2xl p-4">
+          <div className="text-xs font-extrabold text-teal-900 mb-2">
+            رموز التحقق (OTP) النشطة لطلبات دخول العملاء ({activeOtpPreviews.length}):
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {activeOtpPreviews.map((otp) => (
+              <div
+                key={otp.identifier}
+                className="bg-white border border-teal-200 rounded-xl px-3 py-2 text-xs flex items-center gap-2"
+              >
+                <span className="font-bold text-slate-800">{otp.customerName}</span>
+                <span className="font-mono font-extrabold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                  {otp.code}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Search & Filters */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 flex flex-col sm:flex-row gap-3">
@@ -222,11 +253,11 @@ export default function AdminDashboardPage() {
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
                     <span className="inline-flex items-center gap-1.5">
                       <CreditCard className="w-3.5 h-3.5 text-slate-400" />
-                      الهوية: <strong className="text-slate-700">{customer.nationalId || "—"}</strong>
+                      الهوية: <strong className="text-slate-700">{maskNationalId(customer.nationalId)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <Phone className="w-3.5 h-3.5 text-slate-400" />
-                      الجوال: <strong className="text-slate-700">{customer.phone || "—"}</strong>
+                      الجوال: <strong className="text-slate-700">{maskPhone(customer.phone)}</strong>
                     </span>
                     {latestSub && (
                       <span className="inline-flex items-center gap-1.5">

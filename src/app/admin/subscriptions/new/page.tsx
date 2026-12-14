@@ -758,7 +758,12 @@ function NewSubscriptionContent() {
           </button>
           <button
             type="submit"
-            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm"
+            disabled={
+              totalSelectedMeals === 0 ||
+              (!createNewCustomer && !activeCustomer) ||
+              (createNewCustomer && (!newCustomer.fullName.trim() || !newCustomer.phone.trim()))
+            }
+            className="min-h-11 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition-colors"
           >
             حفظ وتفعيل الاشتراك ({totalSelectedMeals} وجبة)
           </button>

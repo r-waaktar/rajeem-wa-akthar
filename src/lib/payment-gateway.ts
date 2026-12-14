@@ -7,79 +7,68 @@ export const PAYMENT_GATEWAY_LABELS: Record<PaymentGatewayProvider, string> = {
   paytabs: "PayTabs (باي تابس)",
 };
 
-export type OnlineCardMethod = "mada" | "visa_master" | "apple_pay" | "stc_pay";
+export type CustomerCheckoutMethod = "pay_at_branch" | "bank_transfer" | "stc_pay";
 
-export const ONLINE_METHOD_LABELS: Record<OnlineCardMethod, string> = {
-  mada: "بطاقة مدى (Mada)",
-  visa_master: "فيزا / ماستركارد",
-  apple_pay: "Apple Pay",
-  stc_pay: "STC Pay",
+export const CUSTOMER_CHECKOUT_LABELS: Record<CustomerCheckoutMethod, string> = {
+  pay_at_branch: "الدفع عند الاستلام / شبكة مدى بالفرع",
+  bank_transfer: "تحويل بنكي (بانتظار مطابقة المالية)",
+  stc_pay: "تحويل STC Pay (بانتظار المطابقة)",
 };
 
-export interface PaymentGatewayChargeRequest {
+export interface CheckoutSubmissionRequest {
   amountSar: number;
-  method: OnlineCardMethod;
-  customerName: string;
-  customerPhone: string;
-  description: string;
+  method: CustomerCheckoutMethod;
+  transferReference?: string;
   settings: PaymentGatewaySettings;
-  cardLast4?: string;
 }
 
-export interface PaymentGatewayChargeResult {
+export interface CheckoutSubmissionResult {
   ok: boolean;
-  transactionRef?: string;
-  provider: PaymentGatewayProvider;
-  mode: "sandbox" | "live";
+  paymentRef?: string;
+  methodLabel: string;
+  declaredPaidAmount: number;
   error?: string;
 }
 
 /**
- * طبقة الربط مع بوابات الدفع المعتمدة في المملكة العربية السعودية.
- * عند وضع publishableKey وتفعيل وضع "live"، يتم تمرير الطلب إلى API المزود المحدد.
- * في وضع التجربة (sandbox) أو قبل إدخال مفاتيح الـ API، يتم توليد مرجع دفع تجريبي فوري.
+ * يعالج اختيار وسيلة السداد بأمان دون جمع أو تخزين أي أرقام بطاقات ائتمانية داخل التطبيق (PCI-DSS).
+ * لا يتم اعتماد أي مبلغ كإيراد مدفوع في النظام إلا بعد تأكيد الموظف أو التحقق الخادمي الفعلي.
  */
-export async function processSaudiGatewayPayment(
-  req: PaymentGatewayChargeRequest
-): Promise<PaymentGatewayChargeResult> {
-  if (!req.settings.isEnabled) {
-    return {
-      ok: false,
-      provider: req.settings.provider,
-      mode: req.settings.mode,
-      error: "بوابة الدفع الإلكتروني معطلة حالياً من إعدادات المطعم.",
-    };
-  }
-
+export async function submitCustomerCheckoutChoice(
+  req: CheckoutSubmissionRequest
+): Promise<CheckoutSubmissionResult> {
   if (req.amountSar <= 0) {
     return {
       ok: false,
-      provider: req.settings.provider,
-      mode: req.settings.mode,
-      error: "مبلغ الدفع يجب أن يكون أكبر من صفر.",
+      methodLabel: CUSTOMER_CHECKOUT_LABELS[req.method],
+      declaredPaidAmount: 0,
+      error: "مبلغ الطلب يجب أن يكون أكبر من صفر.",
     };
   }
 
-  // Live API integration hook (ready for Moyasar / HyperPay / Tap / PayTabs endpoint)
-  if (req.settings.mode === "live") {
-    if (!req.settings.publishableKey.trim()) {
+  if (req.method === "bank_transfer" || req.method === "stc_pay") {
+    const cleanRef = (req.transferReference ?? "").trim();
+    if (cleanRef.length < 4) {
       return {
         ok: false,
-        provider: req.settings.provider,
-        mode: "live",
-        error: "يرجى إدخال مفتاح الربط (API Key) في إعدادات بوابة الدفع قبل تفعيل الوضع الحي.",
+        methodLabel: CUSTOMER_CHECKOUT_LABELS[req.method],
+        declaredPaidAmount: 0,
+        error: "يرجى إدخال رقم مرجع الحوالة (4 خانات على الأقل) ليتمكن الموظف من مطابقتها.",
       };
     }
-    // Note: Real server-side / SDK token charge call goes here when API credentials are provisioned.
+    return {
+      ok: true,
+      paymentRef: `حوالة: ${cleanRef}`,
+      methodLabel: CUSTOMER_CHECKOUT_LABELS[req.method],
+      // لا يُحتسب المبلغ مدفوعاً نقداً قبل مطابقة موظف المالية في لوحة التحكم
+      declaredPaidAmount: 0,
+    };
   }
 
-  // Sandbox / Demo approved transaction reference
-  const randomRef = Math.floor(100000 + Math.random() * 900000);
-  const prefix = req.settings.provider.slice(0, 3).toUpperCase();
   return {
     ok: true,
-    provider: req.settings.provider,
-    mode: req.settings.mode,
-    transactionRef: `${prefix}-${randomRef}`,
+    paymentRef: "الدفع بالفرع / عند الاستلام",
+    methodLabel: CUSTOMER_CHECKOUT_LABELS[req.method],
+    declaredPaidAmount: 0,
   };
 }

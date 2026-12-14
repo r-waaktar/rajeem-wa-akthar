@@ -199,6 +199,13 @@ export default function BackupsPage() {
   };
 
   const handleRestoreBrowserSnapshot = (snap: BrowserBackupSnapshot) => {
+    if (
+      !window.confirm(
+        "تحذير: استعادة هذه النسخة ستستبدل جميع البيانات الحالية في النظام. هل تريد المتابعة؟"
+      )
+    ) {
+      return;
+    }
     replaceEntireDb(snap.data);
     setFeedback({
       type: "ok",
@@ -207,6 +214,13 @@ export default function BackupsPage() {
   };
 
   const handleRestoreServerBackup = async (filename: string) => {
+    if (
+      !window.confirm(
+        `تحذير: استعادة الملف "${filename}" ستستبدل قاعدة البيانات الحالية بالكامل. هل أنت متأكد؟`
+      )
+    ) {
+      return;
+    }
     try {
       const res = await fetch("/api/backups", {
         method: "POST",
@@ -267,7 +281,7 @@ export default function BackupsPage() {
               {stats.supabaseConfigured
                 ? "Supabase سحابي دائم (متصل)"
                 : stats.isEphemeralStorage
-                ? "تخزين سحابي مؤقت + IndexedDB محلي"
+                ? "تخزين خادمي مؤقت (يتطلب ربط Supabase للاستمرارية السحابية)"
                 : "SQLite محلي دائم (WAL)"}
             </span>
           )}

@@ -2,9 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { hashSecret, isHashedSecret, verifySecret } from "@/lib/server-auth";
 import { INITIAL_SEED } from "@/lib/seed";
 import type {
+  AccountDeletionRequest,
   AppDatabase,
+  AuditLogEntry,
   BusinessProfile,
   Category,
   Customer,
@@ -13,6 +16,7 @@ import type {
   Meal,
   MealRequest,
   MealSelection,
+  OtpStaffPreview,
   PaymentGatewaySettings,
   Promotion,
   ReceiptVoucher,
@@ -90,6 +94,7 @@ function initializeSchema(db: DatabaseSync): void {
       direct_price REAL NOT NULL DEFAULT 35,
       description TEXT,
       image_url TEXT,
+      extra_data TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
@@ -145,6 +150,7 @@ function initializeSchema(db: DatabaseSync): void {
       subscription_id TEXT NOT NULL,
       meal_id TEXT NOT NULL,
       quantity INTEGER NOT NULL DEFAULT 1,
+      action_type TEXT DEFAULT 'issue',
       selected_at TEXT NOT NULL,
       recorded_by TEXT NOT NULL,
       notes TEXT
@@ -302,7 +308,54 @@ function initializeSchema(db: DatabaseSync): void {
       value_json TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS otp_challenges (
+      identifier TEXT PRIMARY KEY,
+      customer_id TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      plain_preview TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS account_deletion_requests (
+      id TEXT PRIMARY KEY,
+      full_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      national_id TEXT,
+      reason TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL
+    );
   `);
+
+  // Safe schema migrations for existing SQLite files
+  const migrations = [
+    "ALTER TABLE meals ADD COLUMN extra_data TEXT",
+    "ALTER TABLE meal_selections ADD COLUMN action_type TEXT DEFAULT 'issue'",
+  ];
+  for (const sql of migrations) {
+    try {
+      db.exec(sql);
+    } catch {
+      // Column already exists
+    }
+  }
 }
 
 function seedIfEmpty(db: DatabaseSync): void {
@@ -332,6 +385,13 @@ function seedIfEmpty(db: DatabaseSync): void {
 function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Preserve existing hashed PINs on the server when incoming staff.pinCode is empty/redacted
+    const existingPinMap = new Map<string, string>();
+    const existingStaffRows = db.prepare("SELECT id, pin_code FROM staff_users").all();
+    for (const row of existingStaffRows) {
+      existingPinMap.set(String(row.id), String(row.pin_code ?? ""));
+    }
+
     // Clear and rewrite all relational tables atomically
     db.exec(`
       DELETE FROM meal_requests;
@@ -359,9 +419,16 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     }
 
     const insertMeal = db.prepare(
-      "INSERT INTO meals (id, category_id, name, default_weight_grams, direct_price, description, image_url, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO meals (id, category_id, name, default_weight_grams, direct_price, description, image_url, extra_data, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const m of data.meals ?? []) {
+      const mealExtra = JSON.stringify({
+        calories: m.calories,
+        proteinGrams: m.proteinGrams,
+        carbsGrams: m.carbsGrams,
+        fatGrams: m.fatGrams,
+        allergens: m.allergens ?? [],
+      });
       insertMeal.run(
         m.id,
         m.categoryId,
@@ -370,15 +437,22 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         m.directPrice ?? 35,
         m.description ?? null,
         m.imageUrl ?? null,
+        mealExtra,
         m.isActive ? 1 : 0,
         m.createdAt ?? ""
       );
     }
 
     const insertCustomer = db.prepare(
-      "INSERT INTO customers (id, full_name, national_id, phone, notes, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO customers (id, full_name, national_id, phone, notes, image_url, extra_data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const c of data.customers ?? []) {
+      const custExtra = JSON.stringify({
+        allergies: c.allergies ?? [],
+        marketingOptIn: c.marketingOptIn,
+        healthConsentAt: c.healthConsentAt,
+        privacyConsentAt: c.privacyConsentAt,
+      });
       insertCustomer.run(
         c.id,
         c.fullName,
@@ -386,7 +460,17 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         c.phone ?? "",
         c.notes ?? null,
         c.imageUrl ?? null,
+        custExtra,
         c.createdAt ?? ""
+      );
+    }
+
+    // Reconcile totalMeals from quotas to guarantee consistency (BUG-038)
+    const quotaSumBySub = new Map<string, number>();
+    for (const q of data.quotas ?? []) {
+      quotaSumBySub.set(
+        q.subscriptionId,
+        (quotaSumBySub.get(q.subscriptionId) ?? 0) + Number(q.allowedCount ?? 0)
       );
     }
 
@@ -394,11 +478,12 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
       "INSERT INTO subscriptions (id, customer_id, package_name, total_meals, duration_days, start_date, end_date, status, total_amount, paid_amount, payment_status, discount_amount, discount_label, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const s of data.subscriptions ?? []) {
+      const computedMeals = quotaSumBySub.get(s.id);
       insertSub.run(
         s.id,
         s.customerId,
         s.packageName,
-        s.totalMeals,
+        computedMeals && computedMeals > 0 ? computedMeals : s.totalMeals,
         s.durationDays,
         s.startDate,
         s.endDate,
@@ -428,7 +513,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     }
 
     const insertSel = db.prepare(
-      "INSERT INTO meal_selections (id, subscription_id, meal_id, quantity, selected_at, recorded_by, notes) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO meal_selections (id, subscription_id, meal_id, quantity, action_type, selected_at, recorded_by, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const sel of data.selections ?? []) {
       insertSel.run(
@@ -436,6 +521,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         sel.subscriptionId,
         sel.mealId,
         sel.quantity ?? 1,
+        sel.actionType ?? "issue",
         sel.selectedAt ?? "",
         sel.recordedBy ?? "",
         sel.notes ?? null
@@ -610,12 +696,19 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
       "INSERT INTO staff_users (id, full_name, email, role, pin_code, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     );
     for (const st of data.staff ?? []) {
+      const incomingPin = (st.pinCode ?? "").trim();
+      const rawPin = incomingPin || existingPinMap.get(st.id) || "";
+      const storedPin = rawPin
+        ? isHashedSecret(rawPin)
+          ? rawPin
+          : hashSecret(rawPin)
+        : hashSecret("000000");
       insertStaff.run(
         st.id,
         st.fullName,
         st.email,
         st.role,
-        st.pinCode,
+        storedPin,
         st.isActive ? 1 : 0,
         st.createdAt ?? ""
       );
@@ -649,27 +742,56 @@ export function readFullDatabase(): AppDatabase {
     createdAt: String(r.created_at),
   }));
 
-  const meals = db.prepare("SELECT * FROM meals ORDER BY created_at ASC").all().map((r): Meal => ({
-    id: String(r.id),
-    categoryId: String(r.category_id),
-    name: String(r.name),
-    defaultWeightGrams: Number(r.default_weight_grams),
-    directPrice: Number(r.direct_price),
-    description: r.description ? String(r.description) : undefined,
-    imageUrl: r.image_url ? String(r.image_url) : undefined,
-    isActive: Boolean(r.is_active),
-    createdAt: String(r.created_at),
-  }));
+  const meals = db.prepare("SELECT * FROM meals ORDER BY created_at ASC").all().map((r): Meal => {
+    let extra: Partial<Meal> = {};
+    if (r.extra_data) {
+      try {
+        extra = JSON.parse(String(r.extra_data)) as Partial<Meal>;
+      } catch {
+        // ignore invalid extra_data
+      }
+    }
+    return {
+      id: String(r.id),
+      categoryId: String(r.category_id),
+      name: String(r.name),
+      defaultWeightGrams: Number(r.default_weight_grams),
+      directPrice: Number(r.direct_price),
+      calories: extra.calories != null ? Number(extra.calories) : undefined,
+      proteinGrams: extra.proteinGrams != null ? Number(extra.proteinGrams) : undefined,
+      carbsGrams: extra.carbsGrams != null ? Number(extra.carbsGrams) : undefined,
+      fatGrams: extra.fatGrams != null ? Number(extra.fatGrams) : undefined,
+      allergens: Array.isArray(extra.allergens) ? extra.allergens.map(String) : undefined,
+      description: r.description ? String(r.description) : undefined,
+      imageUrl: r.image_url ? String(r.image_url) : undefined,
+      isActive: Boolean(r.is_active),
+      createdAt: String(r.created_at),
+    };
+  });
 
-  const customers = db.prepare("SELECT * FROM customers ORDER BY created_at DESC").all().map((r): Customer => ({
-    id: String(r.id),
-    fullName: String(r.full_name),
-    nationalId: String(r.national_id ?? ""),
-    phone: String(r.phone ?? ""),
-    notes: r.notes ? String(r.notes) : undefined,
-    imageUrl: r.image_url ? String(r.image_url) : undefined,
-    createdAt: String(r.created_at),
-  }));
+  const customers = db.prepare("SELECT * FROM customers ORDER BY created_at DESC").all().map((r): Customer => {
+    let extra: Partial<Customer> = {};
+    if (r.extra_data) {
+      try {
+        extra = JSON.parse(String(r.extra_data)) as Partial<Customer>;
+      } catch {
+        // ignore invalid extra_data
+      }
+    }
+    return {
+      id: String(r.id),
+      fullName: String(r.full_name),
+      nationalId: String(r.national_id ?? ""),
+      phone: String(r.phone ?? ""),
+      notes: r.notes ? String(r.notes) : undefined,
+      allergies: Array.isArray(extra.allergies) ? extra.allergies.map(String) : undefined,
+      marketingOptIn: extra.marketingOptIn !== undefined ? Boolean(extra.marketingOptIn) : undefined,
+      healthConsentAt: extra.healthConsentAt ? String(extra.healthConsentAt) : undefined,
+      privacyConsentAt: extra.privacyConsentAt ? String(extra.privacyConsentAt) : undefined,
+      imageUrl: r.image_url ? String(r.image_url) : undefined,
+      createdAt: String(r.created_at),
+    };
+  });
 
   const subscriptions = db.prepare("SELECT * FROM subscriptions ORDER BY created_at DESC").all().map((r): Subscription => ({
     id: String(r.id),
@@ -703,6 +825,7 @@ export function readFullDatabase(): AppDatabase {
     subscriptionId: String(r.subscription_id),
     mealId: String(r.meal_id),
     quantity: Number(r.quantity),
+    actionType: r.action_type ? (String(r.action_type) as MealSelection["actionType"]) : "issue",
     selectedAt: String(r.selected_at),
     recordedBy: String(r.recorded_by),
     notes: r.notes ? String(r.notes) : undefined,
@@ -1100,7 +1223,6 @@ export function restoreServerBackup(filename: string): AppDatabase {
 
 export function getDatabaseStats(): {
   engine: string;
-  dbPath: string;
   isEphemeralStorage: boolean;
   customersCount: number;
   subscriptionsCount: number;
@@ -1125,7 +1247,6 @@ export function getDatabaseStats(): {
   }
   return {
     engine: "sqlite-wal",
-    dbPath: SQLITE_FILE,
     isEphemeralStorage: IS_EPHEMERAL_STORAGE,
     customersCount,
     subscriptionsCount,
@@ -1133,4 +1254,162 @@ export function getDatabaseStats(): {
     pendingRenewalsCount,
     dbSizeBytes,
   };
+}
+
+export function appendAuditLog(entry: Omit<AuditLogEntry, "id" | "createdAt">): void {
+  try {
+    const db = getSqliteConnection();
+    const id = `aud-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const createdAt = new Date().toISOString();
+    db.prepare(
+      "INSERT INTO audit_logs (id, actor_id, actor_name, actor_role, action, target_type, target_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run(
+      id,
+      entry.actorId,
+      entry.actorName,
+      entry.actorRole,
+      entry.action,
+      entry.targetType,
+      entry.targetId,
+      entry.summary,
+      createdAt
+    );
+  } catch {
+    // ignore audit write errors
+  }
+}
+
+export function readAuditLogs(limit = 50): AuditLogEntry[] {
+  try {
+    const db = getSqliteConnection();
+    return db
+      .prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?")
+      .all(limit)
+      .map((r): AuditLogEntry => ({
+        id: String(r.id),
+        actorId: String(r.actor_id),
+        actorName: String(r.actor_name),
+        actorRole: String(r.actor_role) as AuditLogEntry["actorRole"],
+        action: String(r.action),
+        targetType: String(r.target_type),
+        targetId: String(r.target_id),
+        summary: String(r.summary),
+        createdAt: String(r.created_at),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function upgradeStaffPinHash(staffId: string, plainPin: string): void {
+  const db = getSqliteConnection();
+  const hashed = hashSecret(plainPin);
+  db.prepare("UPDATE staff_users SET pin_code = ? WHERE id = ?").run(hashed, staffId);
+}
+
+export function saveOtpChallenge(input: {
+  identifier: string;
+  customerId: string;
+  customerName: string;
+  code: string;
+  ttlSeconds?: number;
+}): void {
+  const db = getSqliteConnection();
+  const now = new Date();
+  const expires = new Date(now.getTime() + (input.ttlSeconds ?? 300) * 1000);
+  db.prepare(
+    `INSERT INTO otp_challenges (identifier, customer_id, customer_name, code_hash, plain_preview, expires_at, attempts, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+     ON CONFLICT(identifier) DO UPDATE SET
+       customer_id = excluded.customer_id,
+       customer_name = excluded.customer_name,
+       code_hash = excluded.code_hash,
+       plain_preview = excluded.plain_preview,
+       expires_at = excluded.expires_at,
+       attempts = 0,
+       created_at = excluded.created_at`
+  ).run(
+    input.identifier,
+    input.customerId,
+    input.customerName,
+    hashSecret(input.code),
+    input.code,
+    expires.toISOString(),
+    now.toISOString()
+  );
+}
+
+export function verifyOtpChallenge(
+  identifier: string,
+  code: string
+): { ok: boolean; customerId?: string; reason?: string } {
+  const db = getSqliteConnection();
+  const row = db
+    .prepare("SELECT * FROM otp_challenges WHERE identifier = ?")
+    .get(identifier) as
+    | {
+        identifier: string;
+        customer_id: string;
+        code_hash: string;
+        expires_at: string;
+        attempts: number;
+      }
+    | undefined;
+
+  if (!row) {
+    return { ok: false, reason: "لم يتم طلب رمز تحقق لهذا الحساب أو انتهت صلاحيته." };
+  }
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    db.prepare("DELETE FROM otp_challenges WHERE identifier = ?").run(identifier);
+    return { ok: false, reason: "انتهت صلاحية رمز التحقق. يرجى طلب رمز جديد." };
+  }
+  if (Number(row.attempts) >= 5) {
+    return { ok: false, reason: "تم تجاوز الحد الأقصى لمحاولات التحقق. يرجى طلب رمز جديد." };
+  }
+
+  const check = verifySecret(code.trim(), row.code_hash);
+  if (!check.ok) {
+    db.prepare("UPDATE otp_challenges SET attempts = attempts + 1 WHERE identifier = ?").run(
+      identifier
+    );
+    return { ok: false, reason: "رمز التحقق غير صحيح. يرجى التأكد من الرمز." };
+  }
+
+  db.prepare("DELETE FROM otp_challenges WHERE identifier = ?").run(identifier);
+  return { ok: true, customerId: row.customer_id };
+}
+
+export function listActiveOtpPreviews(): OtpStaffPreview[] {
+  try {
+    const db = getSqliteConnection();
+    const nowIso = new Date().toISOString();
+    db.prepare("DELETE FROM otp_challenges WHERE expires_at < ?").run(nowIso);
+    return db
+      .prepare("SELECT * FROM otp_challenges ORDER BY created_at DESC LIMIT 20")
+      .all()
+      .map((r): OtpStaffPreview => ({
+        identifier: String(r.identifier),
+        customerId: String(r.customer_id),
+        customerName: String(r.customer_name),
+        code: String(r.plain_preview),
+        expiresAt: String(r.expires_at),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveAccountDeletionRequest(req: AccountDeletionRequest): void {
+  const db = getSqliteConnection();
+  db.prepare(
+    "INSERT INTO account_deletion_requests (id, full_name, phone, national_id, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).run(
+    req.id,
+    req.fullName,
+    req.phone,
+    req.nationalId ?? null,
+    req.reason ?? null,
+    req.status,
+    req.createdAt
+  );
 }

@@ -26,6 +26,11 @@ export interface Meal {
   name: string;
   defaultWeightGrams: number;
   directPrice: number;
+  calories?: number;
+  proteinGrams?: number;
+  carbsGrams?: number;
+  fatGrams?: number;
+  allergens?: string[];
   description?: string;
   imageUrl?: string;
   isActive: boolean;
@@ -38,6 +43,10 @@ export interface Customer {
   nationalId: string;
   phone: string;
   notes?: string;
+  allergies?: string[];
+  marketingOptIn?: boolean;
+  healthConsentAt?: string;
+  privacyConsentAt?: string;
   imageUrl?: string;
   createdAt: string;
 }
@@ -69,11 +78,14 @@ export interface Subscription {
   createdAt: string;
 }
 
+export type MealSelectionActionType = "issue" | "return" | "swap" | "gift_out" | "gift_in";
+
 export interface MealSelection {
   id: string;
   subscriptionId: string;
   mealId: string;
   quantity: number;
+  actionType?: MealSelectionActionType;
   selectedAt: string;
   recordedBy: string;
   notes?: string;
@@ -251,6 +263,36 @@ export interface StaffUser {
   createdAt: string;
 }
 
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: StaffRole | "customer" | "system";
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface AccountDeletionRequest {
+  id: string;
+  fullName: string;
+  phone: string;
+  nationalId?: string;
+  reason?: string;
+  status: "pending" | "completed";
+  createdAt: string;
+}
+
+export interface OtpStaffPreview {
+  identifier: string;
+  customerId: string;
+  customerName: string;
+  code: string;
+  expiresAt: string;
+}
+
 export interface AppDatabase {
   categories: Category[];
   meals: Meal[];
@@ -269,6 +311,24 @@ export interface AppDatabase {
   staff: StaffUser[];
   businessProfile: BusinessProfile;
   paymentGateway: PaymentGatewaySettings;
+  themeSettings: ThemeSettings;
+  restaurantWhatsapp: string;
+  lastUpdatedAt: string;
+  auditLogs?: AuditLogEntry[];
+  otpPreviews?: OtpStaffPreview[];
+}
+
+export interface PublicCatalogPayload {
+  categories: Category[];
+  meals: Meal[];
+  packages: SubscriptionPackage[];
+  promotions: Promotion[];
+  businessProfile: { sellerName: string; address: string };
+  paymentGateway: {
+    provider: PaymentGatewayProvider;
+    mode: "sandbox" | "live";
+    isEnabled: boolean;
+  };
   themeSettings: ThemeSettings;
   restaurantWhatsapp: string;
   lastUpdatedAt: string;
