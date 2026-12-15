@@ -31,16 +31,24 @@ export async function POST(request: Request) {
       confirmPassword?: string;
     };
 
-    const isSelfCustomer = !staffSession && Boolean(customerSession);
-    const targetCustomerId = staffSession
-      ? sanitizeText(body.customerId, 80)
-      : customerSession!.customerId;
+    const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
+    const requestedCustomerId = sanitizeText(body.customerId, 80);
+
+    // If currentPassword is provided OR no explicit customerId was sent while a customer session exists,
+    // treat as self-service password change from the Customer Portal (even if staff is also logged in on the same browser).
+    const isSelfCustomer = Boolean(
+      customerSession && (currentPassword.length > 0 || !requestedCustomerId)
+    );
+    const targetCustomerId = isSelfCustomer
+      ? customerSession!.customerId
+      : staffSession
+      ? requestedCustomerId
+      : "";
 
     if (!targetCustomerId) {
       return NextResponse.json({ ok: false, error: "معرف العميل مطلوب." }, { status: 400 });
     }
 
-    const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
     const password = typeof body.password === "string" ? body.password.trim() : "";
     const confirmPassword = typeof body.confirmPassword === "string" ? body.confirmPassword.trim() : "";
     const username = sanitizeText(body.username, 60);
