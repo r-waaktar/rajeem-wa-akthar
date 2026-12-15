@@ -83,17 +83,33 @@ export async function POST(request: Request) {
     const currentServer = await getAuthoritativeDb();
     const perms = ROLE_PERMISSIONS[staffSession.role];
 
-    // Preserve server-side passwordHash on new customers approved from renewalRequests
+    // Preserve server-side passwordHash on existing customers and new customers approved from renewalRequests
+    const serverCustPassMap = new Map(
+      currentServer.customers
+        .filter((c) => Boolean(c.passwordHash))
+        .map((c) => [c.id, c.passwordHash!])
+    );
     const serverReqByCustId = new Map(
       currentServer.renewalRequests
         .filter((r) => r.newCustomerData?.passwordHash)
         .map((r) => [r.customerId, r.newCustomerData!.passwordHash!])
     );
     const mergedCustomers = body.customers.map((c) => {
-      if (!c.passwordHash && serverReqByCustId.has(c.id)) {
-        return { ...c, passwordHash: serverReqByCustId.get(c.id) };
+      if (!c.passwordHash) {
+        const preserved = serverCustPassMap.get(c.id) || serverReqByCustId.get(c.id);
+        if (preserved) return { ...c, passwordHash: preserved };
       }
       return c;
+    });
+
+    const serverStaffPinMap = new Map(
+      currentServer.staff.filter((s) => Boolean(s.pinCode)).map((s) => [s.id, s.pinCode])
+    );
+    const mergedStaff = body.staff.map((s) => {
+      if (!s.pinCode && serverStaffPinMap.has(s.id)) {
+        return { ...s, pinCode: serverStaffPinMap.get(s.id)! };
+      }
+      return s;
     });
 
     // Enforce server-side RBAC on restricted collections
@@ -104,7 +120,7 @@ export async function POST(request: Request) {
       meals: perms.manageCatalog ? body.meals : currentServer.meals,
       packages: perms.managePackages ? body.packages : currentServer.packages,
       promotions: perms.managePromotions ? body.promotions : currentServer.promotions,
-      staff: perms.manageStaff ? body.staff : currentServer.staff,
+      staff: perms.manageStaff ? mergedStaff : currentServer.staff,
       businessProfile: perms.manageFinance ? body.businessProfile : currentServer.businessProfile,
       paymentGateway: perms.manageFinance ? body.paymentGateway : currentServer.paymentGateway,
       taxInvoices: perms.manageFinance || perms.createSubscription || perms.recordMeal

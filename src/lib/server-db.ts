@@ -79,20 +79,11 @@ export async function saveAuthoritativeDb(
   const supa = getServerSupabase();
   if (supa) {
     try {
-      // Never sync raw/hashed PINs or customer password hashes to public app_state
-      const sanitizedForCloud: AppDatabase = {
-        ...saved,
-        staff: saved.staff.map((s) => ({ ...s, pinCode: "" })),
-        customers: saved.customers.map((c) => ({ ...c, passwordHash: undefined })),
-        renewalRequests: saved.renewalRequests.map((r) =>
-          r.newCustomerData
-            ? { ...r, newCustomerData: { ...r.newCustomerData, passwordHash: undefined } }
-            : r
-        ),
-      };
+      // Persist hashed credentials (scrypt) in server-side cloud state so serverless instances retain logins;
+      // buildStaffScopedDb / buildCustomerScopedDb strip all hashes before sending anything to the browser.
       const { error } = await supa.from("app_state").upsert({
         id: "main",
-        data: sanitizedForCloud,
+        data: saved,
         updated_at: saved.lastUpdatedAt,
       });
       if (error && !globalForSupa.__rajeemSupaWarned) {

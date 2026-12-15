@@ -66,6 +66,7 @@ function CustomerDetailContent() {
   const [confirmRefundMealId, setConfirmRefundMealId] = useState<string | null>(null);
   const [credModalOpen, setCredModalOpen] = useState(false);
   const [credForm, setCredForm] = useState({ username: "", email: "", password: "" });
+  const [credError, setCredError] = useState<string | null>(null);
   const [credSaving, setCredSaving] = useState(false);
   const [swapFromMealId, setSwapFromMealId] = useState<string | null>(null);
   const [swapToMealId, setSwapToMealId] = useState<string>("");
@@ -267,6 +268,7 @@ function CustomerDetailContent() {
                   email: customer.email ?? "",
                   password: "",
                 });
+                setCredError(null);
                 setCredModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-bold cursor-pointer"
@@ -399,12 +401,21 @@ function CustomerDetailContent() {
 
       <AccessibleModal
         open={credModalOpen}
-        onClose={() => setCredModalOpen(false)}
+        onClose={() => !credSaving && setCredModalOpen(false)}
         title={`بيانات دخول العميل — ${customer.fullName}`}
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            setCredError(null);
+            if (credForm.password.trim() && credForm.password.trim().length < 4) {
+              setCredError("يجب أن تتكون كلمة المرور من 4 خانات على الأقل.");
+              return;
+            }
+            if (!credForm.password.trim() && !credForm.username.trim() && !credForm.email.trim()) {
+              setCredError("يرجى إدخال كلمة المرور أو اسم المستخدم أو البريد الإلكتروني.");
+              return;
+            }
             setCredSaving(true);
             try {
               const res = await setCustomerCredentials({
@@ -414,12 +425,12 @@ function CustomerDetailContent() {
                 password: credForm.password,
               });
               if (!res.ok) {
-                setAlert({ type: "err", text: res.error ?? "تعذر تحديث بيانات الدخول." });
+                setCredError(res.error ?? "تعذر تحديث بيانات الدخول.");
               } else {
                 setCredModalOpen(false);
                 setAlert({
                   type: "ok",
-                  text: "تم حفظ بيانات دخول العميل (اسم المستخدم/البريد وكلمة المرور) بنجاح.",
+                  text: "تم حفظ بيانات دخول العميل (اسم المستخدم/البريد وكلمة المرور) في قاعدة البيانات بنجاح.",
                 });
               }
             } finally {
@@ -428,6 +439,11 @@ function CustomerDetailContent() {
           }}
           className="space-y-3 text-sm"
         >
+          {credError && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold px-3 py-2.5 rounded-xl">
+              {credError}
+            </div>
+          )}
           <div>
             <label htmlFor="cust-cred-username" className="block text-xs font-semibold text-slate-700 mb-1">
               اسم المستخدم (اختياري)
