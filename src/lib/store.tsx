@@ -168,7 +168,9 @@ interface StoreContextValue {
     customerId?: string;
     username?: string;
     email?: string;
+    currentPassword?: string;
     password?: string;
+    confirmPassword?: string;
   }) => Promise<ActionResult>;
   requestCustomerOtp: (mode: "phone" | "nationalId", identifier: string) => Promise<ActionResult<string>>;
   verifyCustomerOtp: (mode: "phone" | "nationalId", identifier: string, code: string) => Promise<ActionResult<{ customerId: string }>>;
@@ -774,7 +776,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       customerId?: string;
       username?: string;
       email?: string;
+      currentPassword?: string;
       password?: string;
+      confirmPassword?: string;
     }): Promise<ActionResult> => {
       try {
         const res = await fetch("/api/auth/customer/password", {

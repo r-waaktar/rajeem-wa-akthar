@@ -25,7 +25,10 @@ import {
   Send,
   UserPlus,
   CreditCard,
+  KeyRound,
+  AlertTriangle,
 } from "lucide-react";
+import { AccessibleModal } from "@/components/AccessibleModal";
 import { TaxInvoiceModal, ReceiptVoucherModal } from "@/components/TaxInvoiceModal";
 import { PortalPaymentModal } from "@/components/PortalPaymentModal";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
@@ -44,6 +47,7 @@ export default function CustomerPortalPage() {
     hydrated,
     loggedCustomerId,
     loginCustomerWithPassword,
+    setCustomerCredentials,
     logoutCustomer,
     requestMealSelection,
     requestSubscriptionRenewal,
@@ -85,6 +89,16 @@ export default function CustomerPortalPage() {
     type: "ok" | "err";
     text: string;
   } | null>(null);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
+  const [pwForm, setPwForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [pwShow, setPwShow] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwConfirmStep, setPwConfirmStep] = useState(false);
+  const [pwSaving, setPwSaving] = useState(false);
   const [viewInvoice, setViewInvoice] = useState<TaxInvoice | null>(null);
   const [viewVoucher, setViewVoucher] = useState<ReceiptVoucher | null>(null);
   const [giftMealId, setGiftMealId] = useState("");
@@ -705,6 +719,19 @@ export default function CustomerPortalPage() {
                     الهوية: {loggedCustomer.nationalId || "—"} • الجوال:{" "}
                     {loggedCustomer.phone}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                      setPwError(null);
+                      setPwConfirmStep(false);
+                      setPwModalOpen(true);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1.5 rounded-lg cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    تغيير كلمة المرور
+                  </button>
                 </div>
               </div>
               {activeSub && (
@@ -1579,6 +1606,187 @@ export default function CustomerPortalPage() {
           onClose={() => setViewVoucher(null)}
         />
       )}
+
+      <AccessibleModal
+        open={pwModalOpen}
+        onClose={() => !pwSaving && setPwModalOpen(false)}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-teal-600" />
+            تغيير كلمة المرور
+          </span>
+        }
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setPwError(null);
+
+            if (!pwForm.currentPassword) {
+              setPwError("يرجى إدخال كلمة المرور الحالية (القديمة).");
+              return;
+            }
+            if (pwForm.newPassword.trim().length < 4) {
+              setPwError("يجب أن تتكون كلمة المرور الجديدة من 4 خانات أو أحرف على الأقل.");
+              return;
+            }
+            if (pwForm.newPassword.trim() !== pwForm.confirmPassword.trim()) {
+              setPwError("تنبيه: كلمة المرور الجديدة وتأكيد كلمة المرور غير متطابقتين.");
+              return;
+            }
+            if (pwForm.currentPassword === pwForm.newPassword.trim()) {
+              setPwError("يجب أن تكون كلمة المرور الجديدة مختلفة عن كلمة المرور القديمة.");
+              return;
+            }
+
+            if (!pwConfirmStep) {
+              setPwConfirmStep(true);
+              return;
+            }
+
+            setPwSaving(true);
+            try {
+              const res = await setCustomerCredentials({
+                currentPassword: pwForm.currentPassword,
+                password: pwForm.newPassword.trim(),
+                confirmPassword: pwForm.confirmPassword.trim(),
+              });
+              if (!res.ok) {
+                setPwConfirmStep(false);
+                setPwError(res.error ?? "تعذر تغيير كلمة المرور.");
+                return;
+              }
+              setPwModalOpen(false);
+              setPwForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+              setPwConfirmStep(false);
+              setPortalAlert({
+                type: "ok",
+                text: "تم تغيير كلمة المرور لحسابك بنجاح. استخدم كلمة المرور الجديدة في تسجيل الدخول القادم.",
+              });
+            } finally {
+              setPwSaving(false);
+            }
+          }}
+          className="space-y-3.5 text-sm"
+        >
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>تنبيه أمني:</strong> اختر كلمة مرور قوية لا يسهل تخمينها ولا تشاركها مع أي
+              شخص. سيتم اعتماد كلمة المرور الجديدة فوراً لحسابك.
+            </span>
+          </div>
+
+          {pwError && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold px-3 py-2.5 rounded-xl">
+              {pwError}
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="pw-current" className="block text-xs font-semibold text-slate-700">
+                كلمة المرور الحالية (القديمة) *
+              </label>
+              <button
+                type="button"
+                onClick={() => setPwShow((v) => !v)}
+                className="text-[11px] font-bold text-teal-700 hover:underline"
+              >
+                {pwShow ? "إخفاء" : "إظهار"}
+              </button>
+            </div>
+            <input
+              id="pw-current"
+              type={pwShow ? "text" : "password"}
+              required
+              autoComplete="current-password"
+              value={pwForm.currentPassword}
+              onChange={(e) => {
+                setPwConfirmStep(false);
+                setPwForm((f) => ({ ...f, currentPassword: e.target.value }));
+              }}
+              placeholder="أدخل كلمة المرور القديمة"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="pw-new" className="block text-xs font-semibold text-slate-700 mb-1">
+              كلمة المرور الجديدة *
+            </label>
+            <input
+              id="pw-new"
+              type={pwShow ? "text" : "password"}
+              required
+              minLength={4}
+              autoComplete="new-password"
+              value={pwForm.newPassword}
+              onChange={(e) => {
+                setPwConfirmStep(false);
+                setPwForm((f) => ({ ...f, newPassword: e.target.value }));
+              }}
+              placeholder="4 خانات أو أكثر"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="pw-confirm" className="block text-xs font-semibold text-slate-700 mb-1">
+              تأكيد كلمة المرور الجديدة *
+            </label>
+            <input
+              id="pw-confirm"
+              type={pwShow ? "text" : "password"}
+              required
+              minLength={4}
+              autoComplete="new-password"
+              value={pwForm.confirmPassword}
+              onChange={(e) => {
+                setPwConfirmStep(false);
+                setPwForm((f) => ({ ...f, confirmPassword: e.target.value }));
+              }}
+              placeholder="أعد كتابة كلمة المرور الجديدة"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            {pwForm.confirmPassword.length > 0 &&
+              pwForm.newPassword.trim() !== pwForm.confirmPassword.trim() && (
+                <p className="text-[11px] font-bold text-rose-600 mt-1">
+                  كلمتا المرور غير متطابقتين
+                </p>
+              )}
+          </div>
+
+          {pwConfirmStep && (
+            <div className="bg-teal-50 border border-teal-300 rounded-xl p-3 text-xs font-bold text-teal-950">
+              رسالة تأكيد: هل أنت متأكد من تغيير كلمة مرور حسابك الآن؟ اضغط على «نعم، تأكيد التغيير»
+              لإتمام العملية.
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 justify-end pt-1">
+            <button
+              type="button"
+              disabled={pwSaving}
+              onClick={() => setPwModalOpen(false)}
+              className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={pwSaving}
+              className="min-h-11 px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+            >
+              {pwSaving
+                ? "جاري الحفظ..."
+                : pwConfirmStep
+                ? "نعم، تأكيد تغيير كلمة المرور"
+                : "متابعة وتغيير كلمة المرور"}
+            </button>
+          </div>
+        </form>
+      </AccessibleModal>
 
       <div className="max-w-5xl mx-auto px-4 pt-2 pb-24 md:pb-8 text-center text-xs text-slate-500 flex flex-wrap items-center justify-center gap-4">
         <Link href="/privacy" className="hover:text-teal-700 font-semibold">
