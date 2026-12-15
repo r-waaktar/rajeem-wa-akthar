@@ -263,8 +263,18 @@ export default function HomePage() {
             {featuredMeals.map((meal) => (
               <div
                 key={meal.id}
-                className="bg-white/90 rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-xs"
+                className="bg-white/95 rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md transition-shadow"
               >
+                {meal.imageUrl && (
+                  <div className="h-40 w-full bg-slate-100 overflow-hidden border-b border-slate-100">
+                    <img
+                      src={meal.imageUrl}
+                      alt={meal.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <div className="p-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="font-extrabold text-slate-900 text-base">{meal.name}</h3>
@@ -300,6 +310,7 @@ export default function HomePage() {
                     <span>مسببات الحساسية: {meal.allergens.join("، ")}</span>
                   </div>
                 )}
+                </div>
               </div>
             ))}
           </div>

@@ -615,7 +615,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const res = await fetch("/api/db", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            keepalive: true,
             body: JSON.stringify({ ...next, clientBaseUpdatedAt: baseUpdatedAt }),
           });
           if (!res.ok) {

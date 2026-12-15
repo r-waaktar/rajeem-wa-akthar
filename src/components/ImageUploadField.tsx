@@ -11,7 +11,7 @@ function compressImageToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error("صيغة الصورة غير مدعومة"));
       img.onload = () => {
-        const maxSide = 480;
+        const maxSide = 360;
         let { width, height } = img;
         if (width > maxSide || height > maxSide) {
           if (width > height) {
@@ -30,8 +30,10 @@ function compressImageToDataUrl(file: File): Promise<string> {
           resolve(reader.result as string);
           return;
         }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
       };
       img.src = reader.result as string;
     };
