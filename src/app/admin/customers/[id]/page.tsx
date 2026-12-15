@@ -21,6 +21,7 @@ import {
   RotateCcw,
   ArrowLeftRight,
   Edit3,
+  KeyRound,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { AccessibleModal } from "@/components/AccessibleModal";
@@ -57,11 +58,15 @@ function CustomerDetailContent() {
     updateCustomerImage,
     updateCustomerDetails,
     updateSubscriptionDetails,
+    setCustomerCredentials,
   } = useStore();
 
   const [alert, setAlert] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [confirmMealId, setConfirmMealId] = useState<string | null>(null);
   const [confirmRefundMealId, setConfirmRefundMealId] = useState<string | null>(null);
+  const [credModalOpen, setCredModalOpen] = useState(false);
+  const [credForm, setCredForm] = useState({ username: "", email: "", password: "" });
+  const [credSaving, setCredSaving] = useState(false);
   const [swapFromMealId, setSwapFromMealId] = useState<string | null>(null);
   const [swapToMealId, setSwapToMealId] = useState<string>("");
 
@@ -253,6 +258,23 @@ function CustomerDetailContent() {
               تعديل بيانات العميل
             </button>
           )}
+          {(permissions.editCustomerAndSub || permissions.createSubscription) && (
+            <button
+              type="button"
+              onClick={() => {
+                setCredForm({
+                  username: customer.username ?? "",
+                  email: customer.email ?? "",
+                  password: "",
+                });
+                setCredModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-bold cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4 text-teal-700" />
+              كلمة مرور العميل
+            </button>
+          )}
           {customer.phone && (
             <a
               href={whatsappUrl}
@@ -373,6 +395,96 @@ function CustomerDetailContent() {
             </div>
           );
         })()}
+      </AccessibleModal>
+
+      <AccessibleModal
+        open={credModalOpen}
+        onClose={() => setCredModalOpen(false)}
+        title={`بيانات دخول العميل — ${customer.fullName}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setCredSaving(true);
+            try {
+              const res = await setCustomerCredentials({
+                customerId: customer.id,
+                username: credForm.username,
+                email: credForm.email,
+                password: credForm.password,
+              });
+              if (!res.ok) {
+                setAlert({ type: "err", text: res.error ?? "تعذر تحديث بيانات الدخول." });
+              } else {
+                setCredModalOpen(false);
+                setAlert({
+                  type: "ok",
+                  text: "تم حفظ بيانات دخول العميل (اسم المستخدم/البريد وكلمة المرور) بنجاح.",
+                });
+              }
+            } finally {
+              setCredSaving(false);
+            }
+          }}
+          className="space-y-3 text-sm"
+        >
+          <div>
+            <label htmlFor="cust-cred-username" className="block text-xs font-semibold text-slate-700 mb-1">
+              اسم المستخدم (اختياري)
+            </label>
+            <input
+              id="cust-cred-username"
+              type="text"
+              value={credForm.username}
+              onChange={(e) => setCredForm((f) => ({ ...f, username: e.target.value }))}
+              placeholder="مثال: ahmed99"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-base"
+            />
+          </div>
+          <div>
+            <label htmlFor="cust-cred-email" className="block text-xs font-semibold text-slate-700 mb-1">
+              البريد الإلكتروني (اختياري)
+            </label>
+            <input
+              id="cust-cred-email"
+              type="email"
+              value={credForm.email}
+              onChange={(e) => setCredForm((f) => ({ ...f, email: e.target.value }))}
+              placeholder="customer@example.com"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-base"
+            />
+          </div>
+          <div>
+            <label htmlFor="cust-cred-pass" className="block text-xs font-semibold text-slate-700 mb-1">
+              كلمة المرور الجديدة (4 خانات أو أكثر)
+            </label>
+            <input
+              id="cust-cred-pass"
+              type="text"
+              autoComplete="off"
+              value={credForm.password}
+              onChange={(e) => setCredForm((f) => ({ ...f, password: e.target.value }))}
+              placeholder="اتركه فارغاً للإبقاء على كلمة المرور الحالية"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-base"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCredModalOpen(false)}
+              className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={credSaving}
+              className="min-h-11 px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold disabled:opacity-60"
+            >
+              {credSaving ? "جاري الحفظ..." : "حفظ بيانات الدخول"}
+            </button>
+          </div>
+        </form>
       </AccessibleModal>
 
       <AccessibleModal

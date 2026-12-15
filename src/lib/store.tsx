@@ -163,6 +163,13 @@ interface StoreContextValue {
   setActiveStaffId: (staffId: string) => void;
   loginStaffByPin: (pinCode: string) => Promise<ActionResult<StaffUser>>;
   logoutStaff: () => Promise<void>;
+  loginCustomerWithPassword: (identifier: string, password: string) => Promise<ActionResult<{ customerId: string }>>;
+  setCustomerCredentials: (input: {
+    customerId?: string;
+    username?: string;
+    email?: string;
+    password?: string;
+  }) => Promise<ActionResult>;
   requestCustomerOtp: (mode: "phone" | "nationalId", identifier: string) => Promise<ActionResult<string>>;
   verifyCustomerOtp: (mode: "phone" | "nationalId", identifier: string, code: string) => Promise<ActionResult<{ customerId: string }>>;
   logoutCustomer: () => Promise<void>;
@@ -254,6 +261,9 @@ interface StoreContextValue {
     fullName: string;
     nationalId: string;
     phone: string;
+    email?: string;
+    username?: string;
+    password?: string;
     notes?: string;
     packageId: string;
     onlinePaymentRef?: string;
@@ -730,6 +740,61 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     await refreshSessionData();
   }, [refreshSessionData]);
 
+  const loginCustomerWithPassword = useCallback(
+    async (
+      identifier: string,
+      password: string
+    ): Promise<ActionResult<{ customerId: string }>> => {
+      try {
+        const res = await fetch("/api/auth/customer/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identifier, password }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          customerId?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.customerId) {
+          return { ok: false, error: data.error ?? "بيانات الدخول غير صحيحة." };
+        }
+        setLoggedCustomerId(data.customerId);
+        await refreshSessionData();
+        return { ok: true, data: { customerId: data.customerId } };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم لتسجيل الدخول." };
+      }
+    },
+    [refreshSessionData]
+  );
+
+  const setCustomerCredentials = useCallback(
+    async (input: {
+      customerId?: string;
+      username?: string;
+      email?: string;
+      password?: string;
+    }): Promise<ActionResult> => {
+      try {
+        const res = await fetch("/api/auth/customer/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; db?: AppDatabase };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error ?? "تعذر تحديث بيانات الدخول." };
+        }
+        if (data.db) applyExternalDb(data.db);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "تعذر الاتصال بالخادم." };
+      }
+    },
+    [applyExternalDb]
+  );
+
   const requestCustomerOtp = useCallback(
     async (mode: "phone" | "nationalId", identifier: string): Promise<ActionResult<string>> => {
       try {
@@ -1176,6 +1241,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       fullName: string;
       nationalId: string;
       phone: string;
+      email?: string;
+      username?: string;
+      password?: string;
       notes?: string;
       packageId: string;
       onlinePaymentRef?: string;
@@ -1226,6 +1294,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           fullName: req.newCustomerData.fullName,
           nationalId: req.newCustomerData.nationalId,
           phone: req.newCustomerData.phone,
+          email: req.newCustomerData.email,
+          username: req.newCustomerData.username,
+          passwordHash: req.newCustomerData.passwordHash,
           notes: req.newCustomerData.notes,
           createdAt: new Date().toISOString(),
         };
@@ -2317,6 +2388,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setActiveStaffId,
     loginStaffByPin,
     logoutStaff,
+    loginCustomerWithPassword,
+    setCustomerCredentials,
     requestCustomerOtp,
     verifyCustomerOtp,
     logoutCustomer,

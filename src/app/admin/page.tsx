@@ -94,7 +94,6 @@ export default function AdminDashboardPage() {
       return acc + s.quantity;
     }, 0)
   );
-  const activeOtpPreviews = db.otpPreviews ?? [];
 
   if (!hydrated) {
     return (
@@ -143,28 +142,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </div>
-
-      {/* Active Customer OTP Codes for Reception / WhatsApp Assistance */}
-      {activeOtpPreviews.length > 0 && (
-        <div className="mb-6 bg-teal-50 border border-teal-200 rounded-2xl p-4">
-          <div className="text-xs font-extrabold text-teal-900 mb-2">
-            رموز التحقق (OTP) النشطة لطلبات دخول العملاء ({activeOtpPreviews.length}):
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {activeOtpPreviews.map((otp) => (
-              <div
-                key={otp.identifier}
-                className="bg-white border border-teal-200 rounded-xl px-3 py-2 text-xs flex items-center gap-2"
-              >
-                <span className="font-bold text-slate-800">{otp.customerName}</span>
-                <span className="font-mono font-extrabold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
-                  {otp.code}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Search & Filters */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 flex flex-col sm:flex-row gap-3">

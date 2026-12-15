@@ -385,11 +385,25 @@ function seedIfEmpty(db: DatabaseSync): void {
 function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
   db.exec("BEGIN IMMEDIATE");
   try {
-    // Preserve existing hashed PINs on the server when incoming staff.pinCode is empty/redacted
+    // Preserve existing hashed PINs and customer passwordHashes on the server when redacted
     const existingPinMap = new Map<string, string>();
     const existingStaffRows = db.prepare("SELECT id, pin_code FROM staff_users").all();
     for (const row of existingStaffRows) {
       existingPinMap.set(String(row.id), String(row.pin_code ?? ""));
+    }
+    const existingCustPassMap = new Map<string, string>();
+    const existingCustRows = db.prepare("SELECT id, extra_data FROM customers").all();
+    for (const row of existingCustRows) {
+      if (row.extra_data) {
+        try {
+          const parsed = JSON.parse(String(row.extra_data)) as { passwordHash?: string };
+          if (parsed.passwordHash) {
+            existingCustPassMap.set(String(row.id), parsed.passwordHash);
+          }
+        } catch {
+          // ignore
+        }
+      }
     }
 
     // Clear and rewrite all relational tables atomically
@@ -448,6 +462,9 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     );
     for (const c of data.customers ?? []) {
       const custExtra = JSON.stringify({
+        email: c.email || undefined,
+        username: c.username || undefined,
+        passwordHash: c.passwordHash || existingCustPassMap.get(c.id) || undefined,
         allergies: c.allergies ?? [],
         marketingOptIn: c.marketingOptIn,
         healthConsentAt: c.healthConsentAt,
@@ -783,6 +800,9 @@ export function readFullDatabase(): AppDatabase {
       fullName: String(r.full_name),
       nationalId: String(r.national_id ?? ""),
       phone: String(r.phone ?? ""),
+      email: extra.email ? String(extra.email) : undefined,
+      username: extra.username ? String(extra.username) : undefined,
+      passwordHash: extra.passwordHash ? String(extra.passwordHash) : undefined,
       notes: r.notes ? String(r.notes) : undefined,
       allergies: Array.isArray(extra.allergies) ? extra.allergies.map(String) : undefined,
       marketingOptIn: extra.marketingOptIn !== undefined ? Boolean(extra.marketingOptIn) : undefined,

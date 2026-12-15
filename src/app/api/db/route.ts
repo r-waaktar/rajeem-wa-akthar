@@ -83,9 +83,23 @@ export async function POST(request: Request) {
     const currentServer = await getAuthoritativeDb();
     const perms = ROLE_PERMISSIONS[staffSession.role];
 
+    // Preserve server-side passwordHash on new customers approved from renewalRequests
+    const serverReqByCustId = new Map(
+      currentServer.renewalRequests
+        .filter((r) => r.newCustomerData?.passwordHash)
+        .map((r) => [r.customerId, r.newCustomerData!.passwordHash!])
+    );
+    const mergedCustomers = body.customers.map((c) => {
+      if (!c.passwordHash && serverReqByCustId.has(c.id)) {
+        return { ...c, passwordHash: serverReqByCustId.get(c.id) };
+      }
+      return c;
+    });
+
     // Enforce server-side RBAC on restricted collections
     const safePayload: AppDatabase = {
       ...body,
+      customers: mergedCustomers,
       categories: perms.manageCatalog ? body.categories : currentServer.categories,
       meals: perms.manageCatalog ? body.meals : currentServer.meals,
       packages: perms.managePackages ? body.packages : currentServer.packages,

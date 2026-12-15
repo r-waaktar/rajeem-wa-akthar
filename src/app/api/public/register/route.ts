@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, getClientIp, recordFailedAttempt } from "@/lib/server-auth";
+import { checkRateLimit, getClientIp, hashSecret, recordFailedAttempt } from "@/lib/server-auth";
 import { getAuthoritativeDb, saveAuthoritativeDb } from "@/lib/server-db";
 import {
   sanitizeText,
@@ -25,6 +25,9 @@ export async function POST(request: Request) {
       fullName?: string;
       nationalId?: string;
       phone?: string;
+      email?: string;
+      username?: string;
+      password?: string;
       notes?: string;
       packageId?: string;
       onlinePaymentRef?: string;
@@ -51,6 +54,16 @@ export async function POST(request: Request) {
     const nidCheck = validateNationalId(body.nationalId, false);
     if (!nidCheck.ok) {
       return NextResponse.json({ ok: false, error: nidCheck.error }, { status: 400 });
+    }
+
+    const email = sanitizeText(body.email, 100).toLowerCase();
+    const username = sanitizeText(body.username, 60);
+    const password = typeof body.password === "string" ? body.password.trim() : "";
+    if (password.length < 4) {
+      return NextResponse.json(
+        { ok: false, error: "يرجى إدخال كلمة مرور من 4 خانات/أحرف على الأقل." },
+        { status: 400 }
+      );
     }
 
     if (!body.privacyAccepted) {
@@ -116,6 +129,9 @@ export async function POST(request: Request) {
         fullName,
         nationalId: nidCheck.normalized,
         phone: phoneCheck.normalized,
+        email: email || undefined,
+        username: username || undefined,
+        passwordHash: hashSecret(password),
         notes: notes || undefined,
       },
       onlinePaymentRef: sanitizeText(body.onlinePaymentRef, 60) || undefined,

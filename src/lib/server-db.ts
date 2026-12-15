@@ -79,10 +79,16 @@ export async function saveAuthoritativeDb(
   const supa = getServerSupabase();
   if (supa) {
     try {
-      // Never sync raw/hashed PINs to public app_state; keep server-safe redacted copy for Supabase mirror if anon
+      // Never sync raw/hashed PINs or customer password hashes to public app_state
       const sanitizedForCloud: AppDatabase = {
         ...saved,
         staff: saved.staff.map((s) => ({ ...s, pinCode: "" })),
+        customers: saved.customers.map((c) => ({ ...c, passwordHash: undefined })),
+        renewalRequests: saved.renewalRequests.map((r) =>
+          r.newCustomerData
+            ? { ...r, newCustomerData: { ...r.newCustomerData, passwordHash: undefined } }
+            : r
+        ),
       };
       const { error } = await supa.from("app_state").upsert({
         id: "main",
@@ -131,12 +137,18 @@ export function buildCustomerScopedDb(db: AppDatabase, customerId: string): AppD
     meals: db.meals,
     packages: db.packages,
     promotions: db.promotions.filter((p) => p.isActive),
-    customers: customer ? [customer] : [],
+    customers: customer ? [{ ...customer, passwordHash: undefined }] : [],
     subscriptions: customerSubs,
     quotas: db.quotas.filter((q) => subIds.has(q.subscriptionId)),
     selections: db.selections.filter((sel) => subIds.has(sel.subscriptionId)),
     mealRequests: db.mealRequests.filter((mr) => mr.customerId === customerId),
-    renewalRequests: db.renewalRequests.filter((rr) => rr.customerId === customerId),
+    renewalRequests: db.renewalRequests
+      .filter((rr) => rr.customerId === customerId)
+      .map((rr) =>
+        rr.newCustomerData
+          ? { ...rr, newCustomerData: { ...rr.newCustomerData, passwordHash: undefined } }
+          : rr
+      ),
     complaints: db.complaints.filter((cp) => cp.customerId === customerId),
     taxInvoices: db.taxInvoices.filter((inv) => inv.customerId === customerId),
     receiptVouchers: db.receiptVouchers.filter((rv) => rv.customerId === customerId),
@@ -164,8 +176,14 @@ export function buildStaffScopedDb(db: AppDatabase, role: StaffRole): AppDatabas
   const hideFinance = role === "kitchen";
   return {
     ...db,
-    // NEVER return staff PIN hashes or plaintext PINs to the browser (BUG-001, BUG-033)
+    // NEVER return staff PIN hashes or customer password hashes to the browser
     staff: db.staff.map((s) => ({ ...s, pinCode: "" })),
+    customers: db.customers.map((c) => ({ ...c, passwordHash: undefined })),
+    renewalRequests: db.renewalRequests.map((r) =>
+      r.newCustomerData
+        ? { ...r, newCustomerData: { ...r.newCustomerData, passwordHash: undefined } }
+        : r
+    ),
     taxInvoices: hideFinance ? [] : db.taxInvoices,
     receiptVouchers: hideFinance ? [] : db.receiptVouchers,
     directSales: hideFinance ? [] : db.directSales,

@@ -42,6 +42,9 @@ export interface Customer {
   fullName: string;
   nationalId: string;
   phone: string;
+  email?: string;
+  username?: string;
+  passwordHash?: string;
   notes?: string;
   allergies?: string[];
   marketingOptIn?: boolean;
@@ -129,6 +132,9 @@ export interface RenewalRequest {
     fullName: string;
     nationalId: string;
     phone: string;
+    email?: string;
+    username?: string;
+    passwordHash?: string;
     notes?: string;
   };
   onlinePaymentRef?: string;

@@ -43,8 +43,7 @@ export default function CustomerPortalPage() {
     db,
     hydrated,
     loggedCustomerId,
-    requestCustomerOtp,
-    verifyCustomerOtp,
+    loginCustomerWithPassword,
     logoutCustomer,
     requestMealSelection,
     requestSubscriptionRenewal,
@@ -55,11 +54,9 @@ export default function CustomerPortalPage() {
   } = useStore();
 
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
-  const [loginMode, setLoginMode] = useState<"phone" | "nationalId">("phone");
   const [identifier, setIdentifier] = useState("");
-  const [otpStep, setOtpStep] = useState(false);
-  const [otpCode, setOtpCode] = useState("");
-  const [otpInfoMessage, setOtpInfoMessage] = useState<string | null>(null);
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [registerSuccess, setRegisterSuccess] = useState<string | null>(null);
@@ -68,6 +65,9 @@ export default function CustomerPortalPage() {
     fullName: "",
     nationalId: "",
     phone: "",
+    email: "",
+    username: "",
+    password: "",
     notes: "",
     packageId: db.packages.find((p) => p.isActive)?.id ?? "",
     privacyAccepted: false,
@@ -170,44 +170,22 @@ export default function CustomerPortalPage() {
     [db.complaints, loggedCustomer]
   );
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
+  const handleCustomerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    setOtpInfoMessage(null);
-    const val = identifier.trim();
-    if (!val) {
-      setAuthError("يرجى إدخال رقم الهوية الوطنية أو رقم الجوال.");
+    const idVal = identifier.trim();
+    if (!idVal || !loginPassword) {
+      setAuthError("يرجى إدخال اسم المستخدم (أو البريد/الجوال) وكلمة المرور.");
       return;
     }
     setAuthSubmitting(true);
     try {
-      const res = await requestCustomerOtp(loginMode, val);
+      const res = await loginCustomerWithPassword(idVal, loginPassword);
       if (!res.ok) {
-        setAuthError(res.error ?? "تعذر إرسال رمز التحقق.");
+        setAuthError(res.error ?? "بيانات الدخول أو كلمة المرور غير صحيحة.");
         return;
       }
-      setOtpInfoMessage(
-        res.data ||
-          "إذا كانت البيانات مسجلة في النظام، فقد تم إصدار رمز تحقق صالح لمدة 5 دقائق."
-      );
-      setOtpStep(true);
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAuthSubmitting(true);
-    try {
-      const res = await verifyCustomerOtp(loginMode, identifier.trim(), otpCode.trim());
-      if (!res.ok) {
-        setAuthError(res.error ?? "رمز التحقق غير صحيح. يرجى التأكد من الرمز المرسل إليك.");
-        return;
-      }
-      setOtpStep(false);
-      setOtpCode("");
+      setLoginPassword("");
     } finally {
       setAuthSubmitting(false);
     }
@@ -322,7 +300,6 @@ export default function CustomerPortalPage() {
                 onClick={() => {
                   setAuthTab("register");
                   setAuthError(null);
-                  setOtpStep(false);
                 }}
                 className={`py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
                   authTab === "register"
@@ -358,6 +335,10 @@ export default function CustomerPortalPage() {
                     setAuthError("يرجى إدخال الاسم الكامل ورقم الجوال.");
                     return;
                   }
+                  if (regForm.password.trim().length < 4) {
+                    setAuthError("يرجى إدخال كلمة مرور من 4 خانات/أحرف على الأقل.");
+                    return;
+                  }
                   if (!regForm.privacyAccepted) {
                     setAuthError("يجب الموافقة على سياسة الخصوصية وشروط الاشتراك للمتابعة.");
                     return;
@@ -383,6 +364,9 @@ export default function CustomerPortalPage() {
                       fullName: regForm.fullName,
                       nationalId: regForm.nationalId,
                       phone: regForm.phone,
+                      email: regForm.email,
+                      username: regForm.username,
+                      password: regForm.password,
                       notes: regForm.notes,
                       packageId: chosenPkg.id,
                       privacyAccepted: regForm.privacyAccepted,
@@ -392,13 +376,16 @@ export default function CustomerPortalPage() {
                     if (!res.ok) setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
                     else {
                       setRegisterSuccess(
-                        "تم إرسال طلب اشتراكك بنجاح! بانتظار المراجعة والموافقة النهائية من إدارة المطعم."
+                        "تم إرسال طلب اشتراكك بنجاح! يمكنك الدخول بعد موافقة المطعم باستخدام بريدك/اسم المستخدم أو رقم الجوال وكلمة المرور."
                       );
                       setRegForm({
                         ...regForm,
                         fullName: "",
                         nationalId: "",
                         phone: "",
+                        email: "",
+                        username: "",
+                        password: "",
                         notes: "",
                         privacyAccepted: false,
                         healthAccepted: false,
@@ -463,6 +450,38 @@ export default function CustomerPortalPage() {
                       value={regForm.nationalId}
                       onChange={(e) => setRegForm((f) => ({ ...f, nationalId: e.target.value }))}
                       placeholder="10XXXXXXXX"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-700 mb-1">
+                      البريد الإلكتروني أو اسم المستخدم (اختياري)
+                    </label>
+                    <input
+                      id="reg-email"
+                      type="text"
+                      autoComplete="username"
+                      value={regForm.email}
+                      onChange={(e) =>
+                        setRegForm((f) => ({ ...f, email: e.target.value, username: e.target.value }))
+                      }
+                      placeholder="name@example.com أو username"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                      كلمة المرور للدخول *
+                    </label>
+                    <input
+                      id="reg-password"
+                      type="password"
+                      required
+                      minLength={4}
+                      autoComplete="new-password"
+                      value={regForm.password}
+                      onChange={(e) => setRegForm((f) => ({ ...f, password: e.target.value }))}
+                      placeholder="4 خانات أو أكثر"
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-base"
                     />
                   </div>
@@ -585,127 +604,81 @@ export default function CustomerPortalPage() {
                     : "إرسال طلب الاشتراك للمطعم"}
                 </button>
               </form>
-            ) : !otpStep ? (
+            ) : (
               <>
                 <div className="text-center mb-5">
                   <h1 className="text-xl font-extrabold text-slate-900">
                     تسجيل دخول المشتركين
                   </h1>
                   <p className="text-xs text-slate-600 mt-1">
-                    ادخل برقم الجوال أو رقم الهوية الوطنية لمتابعة اشتراكك ووجباتك
+                    أدخل البريد الإلكتروني أو اسم المستخدم أو رقم الجوال مع كلمة المرور
                   </p>
                 </div>
-                <form onSubmit={handleRequestOtp} className="space-y-4">
-                <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setLoginMode("phone")}
-                    className={`min-h-10 py-2 rounded-lg text-xs font-bold ${
-                      loginMode === "phone"
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    رقم الجوال
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLoginMode("nationalId")}
-                    className={`min-h-10 py-2 rounded-lg text-xs font-bold ${
-                      loginMode === "nationalId"
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    رقم الهوية الوطنية
-                  </button>
-                </div>
+                <form onSubmit={handleCustomerLogin} className="space-y-4">
+                  <div>
+                    <label htmlFor="login-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
+                      البريد الإلكتروني / اسم المستخدم / رقم الجوال
+                    </label>
+                    <input
+                      id="login-identifier"
+                      type="text"
+                      required
+                      autoComplete="username"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="05XXXXXXXX أو name@example.com"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
+                  </div>
 
-                <div>
-                  <label htmlFor="login-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
-                    {loginMode === "phone" ? "رقم الجوال" : "رقم الهوية الوطنية"}
-                  </label>
-                  <input
-                    id="login-identifier"
-                    type={loginMode === "phone" ? "tel" : "text"}
-                    inputMode="numeric"
-                    required
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder={
-                      loginMode === "phone" ? "05XXXXXXXX" : "10XXXXXXXX"
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700">
+                        كلمة المرور
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((v) => !v)}
+                        className="text-[11px] font-bold text-teal-700 hover:underline"
+                      >
+                        {showLoginPassword ? "إخفاء" : "إظهار"}
+                      </button>
+                    </div>
+                    <input
+                      id="login-password"
+                      type={showLoginPassword ? "text" : "password"}
+                      required
+                      autoComplete="current-password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="أدخل كلمة المرور"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    />
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={authSubmitting}
-                  className="min-h-11 w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm cursor-pointer disabled:opacity-60"
-                >
-                  {authSubmitting ? "جاري الإرسال..." : "متابعة وإرسال رمز التحقق"}
-                </button>
-              </form>
-              </>
-            ) : (
-              <form onSubmit={handleVerifyOtp} className="space-y-4">
-                <div className="bg-teal-50 border border-teal-200 rounded-xl p-3 text-xs text-teal-900 flex items-start gap-2">
-                  <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                  <span>
-                    {otpInfoMessage ||
-                      "تم إصدار رمز تحقق آمن صالح لمدة 5 دقائق. أدخل الرمز المستلم للمتابعة."}
-                  </span>
-                </div>
-
-                <div>
-                  <label htmlFor="otp-code-input" className="block text-xs font-semibold text-slate-700 mb-1">
-                    رمز التحقق (OTP)
-                  </label>
-                  <input
-                    id="otp-code-input"
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    autoComplete="one-time-code"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    placeholder="أدخل رمز التحقق"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-center tracking-widest font-bold text-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-
-                {restaurantWa && (
-                  <a
-                    href={`https://wa.me/${restaurantWa}?text=${encodeURIComponent(
-                      `مرحباً فريق ${db.themeSettings.storeTitle}، أرغب في استلام رمز التحقق (OTP) للدخول إلى حسابي (${identifier}).`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2 rounded-xl bg-green-50 border border-green-200 text-green-800 text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    لم يصلك الرمز؟ اطلبه عبر واتساب المطعم
-                  </a>
-                )}
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOtpStep(false)}
-                    className="min-h-11 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold"
-                  >
-                    رجوع
-                  </button>
                   <button
                     type="submit"
                     disabled={authSubmitting}
-                    className="min-h-11 flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+                    className="min-h-11 w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm cursor-pointer disabled:opacity-60"
                   >
-                    {authSubmitting ? "جاري التحقق..." : "تحقق ودخول"}
+                    {authSubmitting ? "جاري تسجيل الدخول..." : "تسجيل الدخول"}
                   </button>
-                </div>
-              </form>
+
+                  {restaurantWa && (
+                    <a
+                      href={`https://wa.me/${restaurantWa}?text=${encodeURIComponent(
+                        `مرحباً فريق ${db.themeSettings.storeTitle}، أرغب في تعيين أو استعادة كلمة المرور لحسابي (${identifier || "مشترك"}).`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-2 rounded-xl bg-green-50 border border-green-200 text-green-800 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      نسيت كلمة المرور أو لم تعيّنها؟ تواصل عبر واتساب المطعم
+                    </a>
+                  )}
+                </form>
+              </>
             )}
           </div>
         ) : (
@@ -1533,6 +1506,9 @@ export default function CustomerPortalPage() {
                 fullName: regForm.fullName,
                 nationalId: regForm.nationalId,
                 phone: regForm.phone,
+                email: regForm.email,
+                username: regForm.username,
+                password: regForm.password,
                 notes: regForm.notes,
                 packageId: paymentTarget.pkg.id,
                 onlinePaymentRef: payRes.transactionRef,
@@ -1547,13 +1523,16 @@ export default function CustomerPortalPage() {
                 setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
               } else {
                 setRegisterSuccess(
-                  `تم إرسال طلب الاشتراك بنجاح (${payRes.transactionRef}). سيتم تفعيل اشتراكك فور الموافقة النهائية من إدارة المطعم.`
+                  `تم إرسال طلب الاشتراك بنجاح (${payRes.transactionRef}). يمكنك الدخول بعد الموافقة باستخدام بريدك/اسم المستخدم أو رقم الجوال وكلمة المرور.`
                 );
                 setRegForm({
                   ...regForm,
                   fullName: "",
                   nationalId: "",
                   phone: "",
+                  email: "",
+                  username: "",
+                  password: "",
                   notes: "",
                   privacyAccepted: false,
                   healthAccepted: false,

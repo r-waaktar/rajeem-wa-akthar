@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { Printer, MessageCircle, X, FileText, Receipt } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -24,6 +25,11 @@ export function TaxInvoiceModal({
   const { db } = useStore();
   const logoUrl = db.themeSettings.logoUrl || "/logo.jpg";
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    queueMicrotask(() => setMounted(true));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -65,7 +71,7 @@ export function TaxInvoiceModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  const content = (
     <div
       className="thermal-80mm-overlay fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       onClick={(e) => {
@@ -233,6 +239,9 @@ export function TaxInvoiceModal({
       </div>
     </div>
   );
+
+  if (!mounted || typeof document === "undefined") return content;
+  return createPortal(content, document.body);
 }
 
 export function ReceiptVoucherModal({
@@ -246,6 +255,11 @@ export function ReceiptVoucherModal({
 }) {
   const { db } = useStore();
   const logoUrl = db.themeSettings.logoUrl || "/logo.jpg";
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    queueMicrotask(() => setMounted(true));
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -255,7 +269,7 @@ export function ReceiptVoucherModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  const content = (
     <div
       className="thermal-80mm-overlay fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={(e) => {
@@ -343,4 +357,7 @@ export function ReceiptVoucherModal({
       </div>
     </div>
   );
+
+  if (!mounted || typeof document === "undefined") return content;
+  return createPortal(content, document.body);
 }

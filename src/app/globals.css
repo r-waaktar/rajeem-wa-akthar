@@ -172,29 +172,40 @@ html[data-theme-bg="dark"] .border-slate-100 {
 }
 
 /* 80mm Thermal Receipt Printing for Tax Invoice & Receipt Voucher */
+@page {
+  margin: 4mm;
+}
+
 @page thermal80 {
   size: 80mm auto;
   margin: 2mm;
 }
 
 @media print {
-  body:has(.thermal-80mm-overlay) {
+  html,
+  body {
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
   }
 
-  body:has(.thermal-80mm-overlay) * {
-    visibility: hidden !important;
+  /* Completely remove background app from print flow when a receipt modal is open */
+  body:has(> .thermal-80mm-overlay) > *:not(.thermal-80mm-overlay) {
+    display: none !important;
   }
 
   .thermal-80mm-overlay {
     position: static !important;
     inset: auto !important;
-    background: transparent !important;
+    width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
     padding: 0 !important;
     margin: 0 !important;
     display: block !important;
+    overflow: visible !important;
   }
 
   .thermal-80mm-dialog {
@@ -203,14 +214,10 @@ html[data-theme-bg="dark"] .border-slate-100 {
     border-radius: 0 !important;
     max-width: 80mm !important;
     width: 80mm !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     padding: 0 !important;
     background: #ffffff !important;
-  }
-
-  .thermal-80mm-sheet,
-  .thermal-80mm-sheet * {
-    visibility: visible !important;
+    overflow: visible !important;
   }
 
   .thermal-80mm-sheet {
