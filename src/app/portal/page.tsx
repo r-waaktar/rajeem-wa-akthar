@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ShieldCheck,
@@ -27,6 +27,7 @@ import {
   CreditCard,
   KeyRound,
   AlertTriangle,
+  Tag,
 } from "lucide-react";
 import { AccessibleModal } from "@/components/AccessibleModal";
 import { TaxInvoiceModal, ReceiptVoucherModal } from "@/components/TaxInvoiceModal";
@@ -34,6 +35,7 @@ import { PortalPaymentModal } from "@/components/PortalPaymentModal";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { useStore } from "@/lib/store";
+import { resolveCouponDiscount } from "@/lib/validation";
 import {
   ComplaintType,
   ReceiptVoucher,
@@ -79,10 +81,23 @@ export default function CustomerPortalPage() {
     marketingOptIn: false,
   });
 
+  const [regCoupon, setRegCoupon] = useState("");
+  const [renewCoupon, setRenewCoupon] = useState("");
+  const [todayIso, setTodayIso] = useState("");
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setTodayIso(new Date().toISOString().slice(0, 10));
+    });
+  }, []);
+
   // Payment Gateway Modal target: either "register" or "renew"
   const [paymentTarget, setPaymentTarget] = useState<{
     mode: "register" | "renew";
     pkg: SubscriptionPackage;
+    couponCode?: string;
+    discountedPrice?: number;
+    discountLabel?: string;
   } | null>(null);
 
   const [portalAlert, setPortalAlert] = useState<{
@@ -224,15 +239,35 @@ export default function CustomerPortalPage() {
     const pkg = db.packages.find((p) => p.id === packageId && p.isActive);
     if (!pkg) return;
 
-    if (db.paymentGateway.isEnabled) {
-      setPaymentTarget({ mode: "renew", pkg });
+    const couponRes = renewCoupon.trim()
+      ? resolveCouponDiscount(db.promotions, renewCoupon, pkg.price, todayIso || undefined)
+      : null;
+    if (renewCoupon.trim() && couponRes && !couponRes.ok) {
+      setPortalAlert({ type: "err", text: couponRes.error ?? "كود الكوبون غير صالح." });
       return;
     }
 
-    const res = await requestSubscriptionRenewal(loggedCustomer.id, packageId);
+    if (db.paymentGateway.isEnabled) {
+      setPaymentTarget({
+        mode: "renew",
+        pkg,
+        couponCode: couponRes?.ok ? couponRes.couponCode : undefined,
+        discountedPrice: couponRes?.ok ? couponRes.discountedPrice : pkg.price,
+        discountLabel: couponRes?.ok ? couponRes.discountLabel : undefined,
+      });
+      return;
+    }
+
+    const res = await requestSubscriptionRenewal(
+      loggedCustomer.id,
+      packageId,
+      undefined,
+      couponRes?.ok ? couponRes.couponCode : undefined
+    );
     if (!res.ok) {
       setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب التجديد." });
     } else {
+      setRenewCoupon("");
       setPortalAlert({
         type: "ok",
         text: "تم إرسال طلب تجديد الاشتراك بنجاح، وسيتم تفعيله فور تأكيد السداد وموافقة الموظف.",
@@ -368,8 +403,30 @@ export default function CustomerPortalPage() {
                     setAuthError("يرجى اختيار باقة اشتراك متاحة.");
                     return;
                   }
+                  const regCouponRes = regCoupon.trim()
+                    ? resolveCouponDiscount(
+                        db.promotions,
+                        regCoupon,
+                        chosenPkg.price,
+                        todayIso || undefined
+                      )
+                    : null;
+                  if (regCoupon.trim() && regCouponRes && !regCouponRes.ok) {
+                    setAuthError(regCouponRes.error ?? "كود الكوبون غير صالح.");
+                    return;
+                  }
                   if (db.paymentGateway.isEnabled) {
-                    setPaymentTarget({ mode: "register", pkg: chosenPkg });
+                    setPaymentTarget({
+                      mode: "register",
+                      pkg: chosenPkg,
+                      couponCode: regCouponRes?.ok ? regCouponRes.couponCode : undefined,
+                      discountedPrice: regCouponRes?.ok
+                        ? regCouponRes.discountedPrice
+                        : chosenPkg.price,
+                      discountLabel: regCouponRes?.ok
+                        ? regCouponRes.discountLabel
+                        : undefined,
+                    });
                     return;
                   }
                   setAuthSubmitting(true);
@@ -383,6 +440,7 @@ export default function CustomerPortalPage() {
                       password: regForm.password,
                       notes: regForm.notes,
                       packageId: chosenPkg.id,
+                      couponCode: regCouponRes?.ok ? regCouponRes.couponCode : undefined,
                       privacyAccepted: regForm.privacyAccepted,
                       healthAccepted: regForm.healthAccepted,
                       marketingOptIn: regForm.marketingOptIn,
@@ -392,6 +450,7 @@ export default function CustomerPortalPage() {
                       setRegisterSuccess(
                         "تم إرسال طلب اشتراكك بنجاح! يمكنك الدخول بعد موافقة المطعم باستخدام بريدك/اسم المستخدم أو رقم الجوال وكلمة المرور."
                       );
+                      setRegCoupon("");
                       setRegForm({
                         ...regForm,
                         fullName: "",
@@ -557,6 +616,74 @@ export default function CustomerPortalPage() {
                       })}
                   </div>
                 </div>
+
+                {/* Coupon Input for Registration */}
+                {(() => {
+                  const chosenPkg = db.packages.find(
+                    (p) => p.id === (regForm.packageId || db.packages[0]?.id) && p.isActive
+                  );
+                  const regCouponRes =
+                    regCoupon.trim() && chosenPkg
+                      ? resolveCouponDiscount(
+                          db.promotions,
+                          regCoupon,
+                          chosenPkg.price,
+                          todayIso || undefined
+                        )
+                      : null;
+                  return (
+                    <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-2">
+                      <label
+                        htmlFor="reg-coupon"
+                        className="text-xs font-bold text-amber-900 flex items-center gap-1.5"
+                      >
+                        <Tag className="w-3.5 h-3.5 text-amber-600" />
+                        هل لديك كوبون خصم؟ (اختياري)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="reg-coupon"
+                          type="text"
+                          dir="ltr"
+                          value={regCoupon}
+                          onChange={(e) => setRegCoupon(e.target.value.toUpperCase())}
+                          placeholder="مثال: WELCOME15"
+                          className="flex-1 px-3 py-2 rounded-xl border border-amber-200 bg-white text-sm font-mono uppercase tracking-wider"
+                        />
+                        {regCoupon.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setRegCoupon("")}
+                            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50"
+                          >
+                            مسح
+                          </button>
+                        )}
+                      </div>
+                      {regCouponRes?.ok && chosenPkg && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 font-bold">
+                          <span>
+                            تم تطبيق الكوبون ({regCouponRes.discountLabel}) — خصم{" "}
+                            {regCouponRes.discountAmount} ر.س
+                          </span>
+                          <span>
+                            <span className="line-through text-slate-400 font-normal ml-1.5">
+                              {chosenPkg.price} ر.س
+                            </span>
+                            <span className="text-emerald-700 font-extrabold">
+                              {regCouponRes.discountedPrice} ر.س
+                            </span>
+                          </span>
+                        </div>
+                      )}
+                      {regCoupon.trim() && regCouponRes && !regCouponRes.ok && (
+                        <div className="text-xs text-rose-600 font-semibold">
+                          {regCouponRes.error}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-700">
                   <label className="flex items-start gap-2 cursor-pointer">
@@ -1172,10 +1299,79 @@ export default function CustomerPortalPage() {
                 </div>
               )}
 
+              {/* Coupon Input for Renewal */}
+              {(() => {
+                const samplePkg = db.packages.find((p) => p.isActive);
+                const renewCouponRes =
+                  renewCoupon.trim() && samplePkg
+                    ? resolveCouponDiscount(
+                        db.promotions,
+                        renewCoupon,
+                        samplePkg.price,
+                        todayIso || undefined
+                      )
+                    : null;
+                return (
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="renew-coupon"
+                        className="text-xs font-bold text-amber-900 flex items-center gap-1.5"
+                      >
+                        <Tag className="w-3.5 h-3.5 text-amber-600" />
+                        كوبون خصم عند التجديد (اختياري)
+                      </label>
+                      {renewCouponRes?.ok && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                          تم تطبيق الكوبون ({renewCouponRes.discountLabel}) — الأسعار محدثة أدناه
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 max-w-md">
+                      <input
+                        id="renew-coupon"
+                        type="text"
+                        dir="ltr"
+                        value={renewCoupon}
+                        onChange={(e) => setRenewCoupon(e.target.value.toUpperCase())}
+                        placeholder="أدخل رمز الكوبون مثل: WELCOME15"
+                        className="flex-1 px-3 py-2 rounded-xl border border-amber-200 bg-white text-sm font-mono uppercase tracking-wider"
+                      />
+                      {renewCoupon.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setRenewCoupon("")}
+                          className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50"
+                        >
+                          مسح
+                        </button>
+                      )}
+                    </div>
+                    {renewCoupon.trim() && renewCouponRes && !renewCouponRes.ok && (
+                      <div className="text-xs text-rose-600 font-semibold">
+                        {renewCouponRes.error}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="grid md:grid-cols-3 gap-4">
                 {db.packages
                   .filter((p) => p.isActive)
-                  .map((pkg) => (
+                  .map((pkg) => {
+                    const pkgCouponRes = renewCoupon.trim()
+                      ? resolveCouponDiscount(
+                          db.promotions,
+                          renewCoupon,
+                          pkg.price,
+                          todayIso || undefined
+                        )
+                      : null;
+                    const displayPrice = pkgCouponRes?.ok
+                      ? pkgCouponRes.discountedPrice
+                      : pkg.price;
+                    return (
                     <div
                       key={pkg.id}
                       className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between bg-slate-50/50"
@@ -1190,8 +1386,20 @@ export default function CustomerPortalPage() {
                         )}
                         <div className="font-extrabold text-slate-900">{pkg.name}</div>
                         <div className="text-xs text-slate-500 mt-1">{pkg.description}</div>
-                        <div className="mt-3 text-lg font-extrabold text-teal-700">
-                          {pkg.price} ر.س
+                        <div className="mt-3 flex flex-wrap items-baseline gap-2">
+                          <span className="text-lg font-extrabold text-teal-700">
+                            {displayPrice} ر.س
+                          </span>
+                          {pkgCouponRes?.ok && (
+                            <>
+                              <span className="text-xs text-slate-400 line-through">
+                                {pkg.price} ر.س
+                              </span>
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                                خصم {pkgCouponRes.discountAmount} ر.س
+                              </span>
+                            </>
+                          )}
                         </div>
                         <div className="text-xs text-slate-600 mt-1">
                           {pkg.totalMeals} وجبة • {pkg.durationDays} يوم
@@ -1245,7 +1453,8 @@ export default function CustomerPortalPage() {
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
 
@@ -1513,8 +1722,12 @@ export default function CustomerPortalPage() {
 
       {paymentTarget && (
         <PortalPaymentModal
-          title={paymentTarget.pkg.name}
-          amountSar={paymentTarget.pkg.price}
+          title={
+            paymentTarget.discountLabel
+              ? `${paymentTarget.pkg.name} (${paymentTarget.discountLabel})`
+              : paymentTarget.pkg.name
+          }
+          amountSar={paymentTarget.discountedPrice ?? paymentTarget.pkg.price}
           customerName={
             paymentTarget.mode === "register"
               ? regForm.fullName
@@ -1538,6 +1751,7 @@ export default function CustomerPortalPage() {
                 password: regForm.password,
                 notes: regForm.notes,
                 packageId: paymentTarget.pkg.id,
+                couponCode: paymentTarget.couponCode,
                 onlinePaymentRef: payRes.transactionRef,
                 onlinePaymentMethod: payRes.methodLabel,
                 onlinePaidAmount: payRes.paidAmount,
@@ -1549,6 +1763,7 @@ export default function CustomerPortalPage() {
               if (!res.ok) {
                 setAuthError(res.error ?? "تعذر إرسال طلب التسجيل.");
               } else {
+                setRegCoupon("");
                 setRegisterSuccess(
                   `تم إرسال طلب الاشتراك بنجاح (${payRes.transactionRef}). يمكنك الدخول بعد الموافقة باستخدام بريدك/اسم المستخدم أو رقم الجوال وكلمة المرور.`
                 );
@@ -1574,12 +1789,14 @@ export default function CustomerPortalPage() {
                   ref: payRes.transactionRef,
                   method: payRes.methodLabel,
                   paidAmount: payRes.paidAmount,
-                }
+                },
+                paymentTarget.couponCode
               );
               setPaymentTarget(null);
               if (!res.ok) {
                 setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب التجديد." });
               } else {
+                setRenewCoupon("");
                 setPortalAlert({
                   type: "ok",
                   text: `تم إرسال طلب التجديد بنجاح (${payRes.transactionRef}) للموافقة النهائية من المطعم.`,

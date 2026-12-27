@@ -19,10 +19,12 @@ import {
   Palette,
   Database,
   Shield,
+  BarChart3,
   X,
 } from "lucide-react";
 
 const ADMIN_EXTRA_LINKS = [
+  { href: "/admin/reports", label: "تقارير العملاء", icon: BarChart3 },
   { href: "/admin/packages", label: "إدارة الباقات", icon: Package },
   { href: "/admin/catalog", label: "الوجبات والتصنيفات", icon: UtensilsCrossed },
   { href: "/admin/promotions", label: "العروض الترويجية", icon: Tag },

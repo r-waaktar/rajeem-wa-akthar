@@ -94,3 +94,65 @@ export const COMMON_ALLERGENS = [
   "المكسرات",
   "الصويا",
 ] as const;
+
+export function resolveCouponDiscount(
+  promotions: {
+    id: string;
+    title: string;
+    couponCode?: string;
+    discountPercent: number;
+    startDate: string;
+    endDate: string;
+    isActive: boolean;
+  }[],
+  rawCode: unknown,
+  basePrice: number,
+  todayIso?: string
+): {
+  ok: boolean;
+  couponCode?: string;
+  discountAmount: number;
+  discountedPrice: number;
+  discountLabel?: string;
+  error?: string;
+} {
+  const cleanCode =
+    typeof rawCode === "string"
+      ? rawCode.trim().toUpperCase().replace(/\s+/g, "")
+      : "";
+  if (!cleanCode) {
+    return { ok: true, discountAmount: 0, discountedPrice: basePrice };
+  }
+
+  const promo = promotions.find(
+    (p) => p.couponCode && p.couponCode.trim().toUpperCase() === cleanCode
+  );
+  if (!promo || !promo.isActive) {
+    return {
+      ok: false,
+      discountAmount: 0,
+      discountedPrice: basePrice,
+      error: "رمز كوبون الخصم غير صحيح أو غير مفعل.",
+    };
+  }
+
+  const today = todayIso || new Date().toISOString().slice(0, 10);
+  if (today < promo.startDate || today > promo.endDate) {
+    return {
+      ok: false,
+      discountAmount: 0,
+      discountedPrice: basePrice,
+      error: `انتهت أو لم تبدأ صلاحية الكوبون "${cleanCode}" (${promo.startDate} إلى ${promo.endDate}).`,
+    };
+  }
+
+  const discountAmount = Number(((basePrice * promo.discountPercent) / 100).toFixed(2));
+  const discountedPrice = Math.max(0, Number((basePrice - discountAmount).toFixed(2)));
+  return {
+    ok: true,
+    couponCode: cleanCode,
+    discountAmount,
+    discountedPrice,
+    discountLabel: `كوبون ${cleanCode} — ${promo.title} (${promo.discountPercent}%)`,
+  };
+}

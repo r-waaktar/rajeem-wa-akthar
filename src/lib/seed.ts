@@ -367,6 +367,7 @@ export const INITIAL_SEED: AppDatabase = {
     {
       id: "promo-1",
       title: "عرض نهاية العام للرشاقة",
+      couponCode: "WELCOME15",
       discountPercent: 15,
       startDate: "2026-12-01",
       endDate: "2026-12-31",

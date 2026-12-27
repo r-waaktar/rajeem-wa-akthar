@@ -126,6 +126,10 @@ export interface RenewalRequest {
   packageId: string;
   packageName: string;
   price: number;
+  discountedPrice?: number;
+  discountAmount?: number;
+  discountLabel?: string;
+  couponCode?: string;
   durationDays: number;
   isNewCustomer?: boolean;
   newCustomerData?: {
@@ -192,6 +196,7 @@ export interface ThemeSettings {
 export interface Promotion {
   id: string;
   title: string;
+  couponCode?: string;
   discountPercent: number;
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD

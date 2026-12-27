@@ -348,6 +348,8 @@ function initializeSchema(db: DatabaseSync): void {
   const migrations = [
     "ALTER TABLE meals ADD COLUMN extra_data TEXT",
     "ALTER TABLE meal_selections ADD COLUMN action_type TEXT DEFAULT 'issue'",
+    "ALTER TABLE promotions ADD COLUMN coupon_code TEXT",
+    "ALTER TABLE renewal_requests ADD COLUMN extra_data TEXT",
   ];
   for (const sql of migrations) {
     try {
@@ -580,9 +582,15 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     }
 
     const insertRen = db.prepare(
-      "INSERT INTO renewal_requests (id, customer_id, package_id, package_name, price, duration_days, is_new_customer, new_customer_data_json, online_payment_ref, online_payment_method, online_paid_amount, status, requested_at, resolved_at, resolved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO renewal_requests (id, customer_id, package_id, package_name, price, duration_days, is_new_customer, new_customer_data_json, online_payment_ref, online_payment_method, online_paid_amount, status, requested_at, resolved_at, resolved_by, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const r of data.renewalRequests ?? []) {
+      const renExtra = JSON.stringify({
+        discountedPrice: r.discountedPrice,
+        discountAmount: r.discountAmount,
+        discountLabel: r.discountLabel,
+        couponCode: r.couponCode,
+      });
       insertRen.run(
         r.id,
         r.customerId,
@@ -598,7 +606,8 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         r.status,
         r.requestedAt ?? "",
         r.resolvedAt ?? null,
-        r.resolvedBy ?? null
+        r.resolvedBy ?? null,
+        renExtra
       );
     }
 
@@ -626,12 +635,13 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     }
 
     const insertPromo = db.prepare(
-      "INSERT INTO promotions (id, title, discount_percent, start_date, end_date, description, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO promotions (id, title, coupon_code, discount_percent, start_date, end_date, description, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const pr of data.promotions ?? []) {
       insertPromo.run(
         pr.id,
         pr.title,
+        pr.couponCode ?? null,
         pr.discountPercent ?? 0,
         pr.startDate,
         pr.endDate,
@@ -875,23 +885,37 @@ export function readFullDatabase(): AppDatabase {
     resolvedBy: r.resolved_by ? String(r.resolved_by) : undefined,
   }));
 
-  const renewalRequests = db.prepare("SELECT * FROM renewal_requests ORDER BY requested_at DESC").all().map((r): RenewalRequest => ({
-    id: String(r.id),
-    customerId: String(r.customer_id),
-    packageId: String(r.package_id),
-    packageName: String(r.package_name),
-    price: Number(r.price),
-    durationDays: Number(r.duration_days),
-    isNewCustomer: Boolean(r.is_new_customer),
-    newCustomerData: r.new_customer_data_json ? JSON.parse(String(r.new_customer_data_json)) : undefined,
-    onlinePaymentRef: r.online_payment_ref ? String(r.online_payment_ref) : undefined,
-    onlinePaymentMethod: r.online_payment_method ? String(r.online_payment_method) : undefined,
-    onlinePaidAmount: r.online_paid_amount != null ? Number(r.online_paid_amount) : undefined,
-    status: String(r.status) as RenewalRequest["status"],
-    requestedAt: String(r.requested_at),
-    resolvedAt: r.resolved_at ? String(r.resolved_at) : undefined,
-    resolvedBy: r.resolved_by ? String(r.resolved_by) : undefined,
-  }));
+  const renewalRequests = db.prepare("SELECT * FROM renewal_requests ORDER BY requested_at DESC").all().map((r): RenewalRequest => {
+    let extra: Partial<RenewalRequest> = {};
+    if (r.extra_data) {
+      try {
+        extra = JSON.parse(String(r.extra_data)) as Partial<RenewalRequest>;
+      } catch {
+        // ignore
+      }
+    }
+    return {
+      id: String(r.id),
+      customerId: String(r.customer_id),
+      packageId: String(r.package_id),
+      packageName: String(r.package_name),
+      price: Number(r.price),
+      discountedPrice: extra.discountedPrice != null ? Number(extra.discountedPrice) : undefined,
+      discountAmount: extra.discountAmount != null ? Number(extra.discountAmount) : undefined,
+      discountLabel: extra.discountLabel ? String(extra.discountLabel) : undefined,
+      couponCode: extra.couponCode ? String(extra.couponCode) : undefined,
+      durationDays: Number(r.duration_days),
+      isNewCustomer: Boolean(r.is_new_customer),
+      newCustomerData: r.new_customer_data_json ? JSON.parse(String(r.new_customer_data_json)) : undefined,
+      onlinePaymentRef: r.online_payment_ref ? String(r.online_payment_ref) : undefined,
+      onlinePaymentMethod: r.online_payment_method ? String(r.online_payment_method) : undefined,
+      onlinePaidAmount: r.online_paid_amount != null ? Number(r.online_paid_amount) : undefined,
+      status: String(r.status) as RenewalRequest["status"],
+      requestedAt: String(r.requested_at),
+      resolvedAt: r.resolved_at ? String(r.resolved_at) : undefined,
+      resolvedBy: r.resolved_by ? String(r.resolved_by) : undefined,
+    };
+  });
 
   const complaints = db.prepare("SELECT * FROM complaints ORDER BY created_at DESC").all().map((r): CustomerComplaint => ({
     id: String(r.id),
@@ -914,6 +938,7 @@ export function readFullDatabase(): AppDatabase {
   const promotions = db.prepare("SELECT * FROM promotions ORDER BY created_at DESC").all().map((r): Promotion => ({
     id: String(r.id),
     title: String(r.title),
+    couponCode: r.coupon_code ? String(r.coupon_code) : undefined,
     discountPercent: Number(r.discount_percent),
     startDate: String(r.start_date),
     endDate: String(r.end_date),

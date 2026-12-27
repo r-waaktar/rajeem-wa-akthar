@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { checkRateLimit, getClientIp, hashSecret, recordFailedAttempt } from "@/lib/server-auth";
 import { getAuthoritativeDb, saveAuthoritativeDb } from "@/lib/server-db";
 import {
+  resolveCouponDiscount,
   sanitizeText,
   validateNationalId,
   validateSaudiPhone,
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
       password?: string;
       notes?: string;
       packageId?: string;
+      couponCode?: string;
       onlinePaymentRef?: string;
       onlinePaymentMethod?: string;
       onlinePaidAmount?: number;
@@ -117,12 +119,21 @@ export async function POST(request: Request) {
       );
     }
 
+    const couponRes = resolveCouponDiscount(db.promotions, body.couponCode, pkg.price);
+    if (!couponRes.ok) {
+      return NextResponse.json({ ok: false, error: couponRes.error }, { status: 400 });
+    }
+
     const req: RenewalRequest = {
       id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       customerId: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       packageId: pkg.id,
       packageName: pkg.name,
       price: pkg.price,
+      discountedPrice: couponRes.couponCode ? couponRes.discountedPrice : undefined,
+      discountAmount: couponRes.discountAmount > 0 ? couponRes.discountAmount : undefined,
+      discountLabel: couponRes.discountLabel,
+      couponCode: couponRes.couponCode,
       durationDays: pkg.durationDays,
       isNewCustomer: true,
       newCustomerData: {

@@ -25,6 +25,7 @@ export default function PromotionsPage() {
   } = useStore();
 
   const [title, setTitle] = useState("");
+  const [couponCode, setCouponCode] = useState("");
   const [discountPercent, setDiscountPercent] = useState(15);
   const [startDate, setStartDate] = useState("2026-12-01");
   const [endDate, setEndDate] = useState("2026-12-31");
@@ -69,6 +70,7 @@ export default function PromotionsPage() {
     e.preventDefault();
     const res = addPromotion({
       title,
+      couponCode,
       discountPercent: Number(discountPercent),
       startDate,
       endDate,
@@ -79,6 +81,7 @@ export default function PromotionsPage() {
       return;
     }
     setTitle("");
+    setCouponCode("");
     setDescription("");
     setFeedback({ type: "ok", text: "تمت إضافة العرض الترويجي بنجاح." });
   };
@@ -127,6 +130,25 @@ export default function PromotionsPage() {
               placeholder="مثال: عرض يوم التأسيس"
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
+          </div>
+
+          <div>
+            <label htmlFor="promo-coupon" className="block text-xs font-semibold text-slate-600 mb-1">
+              رمز كوبون الخصم للعملاء (اختياري)
+            </label>
+            <input
+              id="promo-coupon"
+              type="text"
+              value={couponCode}
+              onChange={(e) =>
+                setCouponCode(e.target.value.toUpperCase().replace(/\s+/g, ""))
+              }
+              placeholder="مثال: WELCOME15"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-bold uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              يستطيع العميل إدخال هذا الرمز عند التسجيل أو تجديد الاشتراك للحصول على الخصم خلال فترة العرض.
+            </p>
           </div>
 
           <div>
@@ -224,7 +246,9 @@ export default function PromotionsPage() {
 
               const rawPromoText = `مرحباً ${
                 selectedCustomerId === "ALL" ? "عميلنا العزيز" : targetCustomer?.fullName ?? ""
-              }، يسعدنا في مطعم رجيم وأكثر تقديم "${promo.title}" بخصم ${promo.discountPercent}% على باقات الاشتراك! العرض ساري من ${promo.startDate} حتى ${promo.endDate}.`;
+              }، يسعدنا في مطعم رجيم وأكثر تقديم "${promo.title}" بخصم ${promo.discountPercent}% على باقات الاشتراك! ${
+                promo.couponCode ? `استخدم كوبون الخصم: (${promo.couponCode}) عند التسجيل أو التجديد. ` : ""
+              }العرض ساري من ${promo.startDate} حتى ${promo.endDate}.`;
               const waMsg = encodeURIComponent(rawPromoText);
 
               return (
@@ -239,6 +263,11 @@ export default function PromotionsPage() {
                         <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                           خصم {promo.discountPercent}%
                         </span>
+                        {promo.couponCode && (
+                          <span className="text-xs font-mono font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                            كوبون: {promo.couponCode}
+                          </span>
+                        )}
                         {isExpired ? (
                           <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800">
                             منتهي الصلاحية

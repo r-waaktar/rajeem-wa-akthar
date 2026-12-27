@@ -24,6 +24,7 @@ import {
   Database,
   AlertTriangle,
   Download,
+  BarChart3,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
@@ -59,6 +60,7 @@ const NAV_GROUPS: { groupLabel: string; items: NavItem[] }[] = [
     groupLabel: "المالية والشكاوى",
     items: [
       { href: "/admin/finance", label: "المالية والفواتير والتقارير", icon: Wallet, permissionKey: "manageFinance" },
+      { href: "/admin/reports", label: "تقارير العملاء التفصيلية", icon: BarChart3 },
       { href: "/admin/complaints", label: "الشكاوى والاقتراحات", icon: MessageSquare, permissionKey: "manageComplaints" },
     ],
   },
@@ -391,8 +393,13 @@ export function AdminShell({
                       <div className="text-xs">
                         <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-2">
                           <span>
-                            {displayName} — {req.packageName} ({req.price} ر.س)
+                            {displayName} — {req.packageName} ({req.discountedPrice ?? req.price} ر.س)
                           </span>
+                          {req.couponCode && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-mono font-bold">
+                              كوبون {req.couponCode} (خصم {req.discountAmount ?? 0} ر.س)
+                            </span>
+                          )}
                           {req.isNewCustomer && (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">
                               تسجيل مشترك جديد

@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS renewal_requests (
   online_payment_ref TEXT,
   online_payment_method TEXT,
   online_paid_amount NUMERIC(10, 2),
+  extra_data JSONB,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
   requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   resolved_at TIMESTAMPTZ,
@@ -164,6 +165,7 @@ CREATE TABLE IF NOT EXISTS promotions (
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,
   description TEXT,
+  coupon_code TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

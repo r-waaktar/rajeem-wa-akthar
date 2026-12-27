@@ -238,6 +238,7 @@ interface StoreContextValue {
   // Promotions
   addPromotion: (input: {
     title: string;
+    couponCode?: string;
     discountPercent: number;
     startDate: string;
     endDate: string;
@@ -257,7 +258,8 @@ interface StoreContextValue {
   requestSubscriptionRenewal: (
     customerId: string,
     packageId: string,
-    onlinePayment?: { ref?: string; method?: string; paidAmount?: number }
+    onlinePayment?: { ref?: string; method?: string; paidAmount?: number },
+    couponCode?: string
   ) => Promise<ActionResult<RenewalRequest>>;
   submitCustomerRegistration: (input: {
     fullName: string;
@@ -268,6 +270,7 @@ interface StoreContextValue {
     password?: string;
     notes?: string;
     packageId: string;
+    couponCode?: string;
     onlinePaymentRef?: string;
     onlinePaymentMethod?: string;
     onlinePaidAmount?: number;
@@ -1213,13 +1216,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (
       _customerId: string,
       packageId: string,
-      onlinePayment?: { ref?: string; method?: string; paidAmount?: number }
+      onlinePayment?: { ref?: string; method?: string; paidAmount?: number },
+      couponCode?: string
     ): Promise<ActionResult<RenewalRequest>> => {
       try {
         const res = await fetch("/api/portal/actions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "request_renewal", packageId, onlinePayment }),
+          body: JSON.stringify({
+            action: "request_renewal",
+            packageId,
+            onlinePayment,
+            couponCode,
+          }),
         });
         const result = (await res.json()) as {
           ok?: boolean;
@@ -1249,6 +1258,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       password?: string;
       notes?: string;
       packageId: string;
+      couponCode?: string;
       onlinePaymentRef?: string;
       onlinePaymentMethod?: string;
       onlinePaidAmount?: number;
@@ -1306,7 +1316,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         customer = newCustomerToInsert;
       }
 
-      const totalAmount = Math.max(0, pkg.price);
+      const totalAmount = Math.max(0, req.discountedPrice ?? pkg.price);
+      const discountAmount = req.discountAmount && req.discountAmount > 0 ? req.discountAmount : undefined;
+      const discountLabel = req.discountLabel;
       const paidAmount = Math.min(totalAmount, Math.max(0, Number(payment.paidAmount)));
       const paymentStatus: PaymentStatus =
         paidAmount >= totalAmount ? "paid" : paidAmount > 0 ? "partial" : "unpaid";
@@ -1343,6 +1355,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         totalAmount,
         paidAmount,
         paymentStatus,
+        discountAmount,
+        discountLabel,
         createdBy: req.isNewCustomer
           ? `تسجيل ذاتي بموافقة ${activeStaff.fullName}`
           : remainingDays > 0
@@ -1366,6 +1380,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         subtotal: vat.subtotal,
         vatAmount: vat.vatAmount,
         totalAmount: vat.totalWithVat,
+        discountAmount,
+        discountLabel,
         paidAmount,
         remainingAmount: Math.max(0, Number((vat.totalWithVat - paidAmount).toFixed(2))),
         paymentStatus,
@@ -1613,6 +1629,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addPromotion = useCallback(
     (input: {
       title: string;
+      couponCode?: string;
       discountPercent: number;
       startDate: string;
       endDate: string;
@@ -1625,9 +1642,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!input.startDate || !input.endDate || input.endDate < input.startDate) {
         return { ok: false, error: "تاريخ نهاية العرض يجب أن يكون مساوياً أو بعد تاريخ البداية." };
       }
+      const cleanCoupon = input.couponCode
+        ? input.couponCode.trim().toUpperCase().replace(/\s+/g, "")
+        : undefined;
+      if (
+        cleanCoupon &&
+        db.promotions.some(
+          (p) => p.couponCode && p.couponCode.toUpperCase() === cleanCoupon
+        )
+      ) {
+        return { ok: false, error: "رمز الكوبون مستخدم في عرض آخر؛ اختر رمزاً مختلفاً." };
+      }
       const promo: Promotion = {
         id: makeId("promo"),
         title: input.title.trim(),
+        couponCode: cleanCoupon || undefined,
         discountPercent: input.discountPercent,
         startDate: input.startDate,
         endDate: input.endDate,
@@ -1638,7 +1667,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       commitDb((prev) => ({ ...prev, promotions: [promo, ...prev.promotions] }));
       return { ok: true, data: promo };
     },
-    [commitDb]
+    [db.promotions, commitDb]
   );
 
   const togglePromotionActive = useCallback(

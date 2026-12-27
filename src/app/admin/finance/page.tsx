@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   PlusCircle,
   Settings,
+  Scale,
+  BookOpen,
+  Landmark,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { ReceiptVoucherModal, TaxInvoiceModal } from "@/components/TaxInvoiceModal";
@@ -25,6 +28,7 @@ import {
 } from "@/types/database";
 
 type ReportPeriod = "daily" | "monthly" | "yearly" | "all";
+type FinanceViewTab = "overview" | "accounting" | "vat";
 
 export default function FinancePage() {
   const {
@@ -35,6 +39,7 @@ export default function FinancePage() {
     updatePaymentGatewaySettings,
   } = useStore();
 
+  const [viewTab, setViewTab] = useState<FinanceViewTab>("overview");
   const [period, setPeriod] = useState<ReportPeriod>("daily");
   const [selectedDay, setSelectedDay] = useState("2026-12-07");
   const [selectedMonth, setSelectedMonth] = useState("2026-12");
@@ -128,6 +133,61 @@ export default function FinancePage() {
     };
   }, [filteredInvoices, filteredVouchers, filteredDirectSales]);
 
+  const accounting = useMemo(() => {
+    const subSubtotal = filteredInvoices
+      .filter((i) => !i.saleType || i.saleType === "subscription")
+      .reduce((acc, i) => acc + i.subtotal, 0);
+    const directSubtotal = filteredInvoices
+      .filter((i) => i.saleType === "direct")
+      .reduce((acc, i) => acc + i.subtotal, 0);
+    const totalSubtotal = Number((subSubtotal + directSubtotal).toFixed(2));
+    const totalVat = Number(stats.totalVat.toFixed(2));
+    const totalDiscounts = Number(
+      filteredInvoices.reduce((acc, i) => acc + (i.discountAmount ?? 0), 0).toFixed(2)
+    );
+
+    const cashDebit = Number(stats.byMethod.cash.toFixed(2));
+    const bankDebit = Number((stats.byMethod.mada + stats.byMethod.transfer).toFixed(2));
+    const netReceivableDiff = Number((stats.totalSales - stats.collected).toFixed(2));
+    const receivablesDebit = netReceivableDiff > 0 ? netReceivableDiff : 0;
+    const priorCollectionsCredit = netReceivableDiff < 0 ? Math.abs(netReceivableDiff) : 0;
+
+    const trialRows = [
+      { code: "1101", name: "الصندوق (النقدية بالفرع)", category: "أصول متداولة", debit: cashDebit, credit: 0 },
+      { code: "1102", name: "البنك وحسابات مدى والتحويلات", category: "أصول متداولة", debit: bankDebit, credit: 0 },
+      { code: "1103", name: "الذمم المدينة (عملاء الاشتراكات)", category: "أصول متداولة", debit: receivablesDebit, credit: priorCollectionsCredit },
+      { code: "4103", name: "خصومات ترويجية وكوبونات مسموحة", category: "مصروفات / خصومات", debit: totalDiscounts, credit: 0 },
+      { code: "4101", name: "إيرادات مبيعات الاشتراكات (صافي قبل الضريبة)", category: "إيرادات", debit: 0, credit: Number((subSubtotal + totalDiscounts).toFixed(2)) },
+      { code: "4102", name: "إيرادات المبيعات المباشرة — الكاشير (قبل الضريبة)", category: "إيرادات", debit: 0, credit: Number(directSubtotal.toFixed(2)) },
+      { code: "2101", name: "ضريبة القيمة المضافة المستحقة (مخرجات 15%)", category: "التزامات متداولة", debit: 0, credit: totalVat },
+    ];
+
+    const totalDebit = Number(trialRows.reduce((a, r) => a + r.debit, 0).toFixed(2));
+    const totalCredit = Number(trialRows.reduce((a, r) => a + r.credit, 0).toFixed(2));
+
+    const totalAssets = Number((cashDebit + bankDebit + receivablesDebit).toFixed(2));
+    const totalLiabilities = Number((totalVat + priorCollectionsCredit).toFixed(2));
+    const netEquity = Number((totalAssets - totalLiabilities).toFixed(2));
+
+    return {
+      subSubtotal: Number(subSubtotal.toFixed(2)),
+      directSubtotal: Number(directSubtotal.toFixed(2)),
+      totalSubtotal,
+      totalVat,
+      totalDiscounts,
+      cashDebit,
+      bankDebit,
+      receivablesDebit,
+      totalAssets,
+      totalLiabilities,
+      netEquity,
+      trialRows,
+      totalDebit,
+      totalCredit,
+      isBalanced: Math.abs(totalDebit - totalCredit) < 0.05,
+    };
+  }, [filteredInvoices, stats]);
+
   if (!permissions.manageFinance) {
     return (
       <AdminShell title="المالية والفواتير الضريبية">
@@ -204,6 +264,46 @@ export default function FinancePage() {
           {feedback.text}
         </div>
       )}
+
+      {/* Finance Sub-Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 mb-5 print:hidden">
+        <button
+          type="button"
+          onClick={() => setViewTab("overview")}
+          className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+            viewTab === "overview"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Wallet className="w-4 h-4" />
+          الملخص والفواتير والسندات
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab("accounting")}
+          className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+            viewTab === "accounting"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Scale className="w-4 h-4" />
+          القائمة المحاسبية (ميزان المراجعة والقوائم المالية)
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab("vat")}
+          className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+            viewTab === "vat"
+              ? "bg-emerald-600 text-white shadow-xs"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Landmark className="w-4 h-4" />
+          تقرير ضريبة القيمة المضافة (VAT)
+        </button>
+      </div>
 
       {/* Period Filter */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
@@ -286,6 +386,206 @@ export default function FinancePage() {
             : "التقرير الشامل (كل الفترات)"}
         </div>
       </div>
+
+      {viewTab === "accounting" && (
+        <div className="space-y-6 mb-6">
+          {/* Trial Balance */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+                <Scale className="w-4 h-4 text-emerald-600" />
+                ميزان المراجعة (مربوط تكاملياً بفواتير وسندات النظام)
+              </div>
+              <span
+                className={`text-xs font-bold px-3 py-1 rounded-full ${
+                  accounting.isBalanced
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {accounting.isBalanced ? "الميزان متوازن 100%" : "فارق تقريب طفيف"}
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-right">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-4 font-bold">رقم الحساب</th>
+                    <th className="py-2.5 px-4 font-bold">اسم الحساب</th>
+                    <th className="py-2.5 px-4 font-bold">التصنيف</th>
+                    <th className="py-2.5 px-4 font-bold">مدين (ر.س)</th>
+                    <th className="py-2.5 px-4 font-bold">دائن (ر.س)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {accounting.trialRows.map((row) => (
+                    <tr key={row.code} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-4 font-mono font-bold text-slate-500">
+                        {row.code}
+                      </td>
+                      <td className="py-2.5 px-4 font-bold text-slate-900">{row.name}</td>
+                      <td className="py-2.5 px-4 text-slate-600">{row.category}</td>
+                      <td className="py-2.5 px-4 font-bold text-emerald-700">
+                        {row.debit > 0 ? row.debit.toFixed(2) : "—"}
+                      </td>
+                      <td className="py-2.5 px-4 font-bold text-slate-900">
+                        {row.credit > 0 ? row.credit.toFixed(2) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-slate-100 font-extrabold text-slate-900">
+                    <td className="py-3 px-4" colSpan={3}>
+                      الإجمالي
+                    </td>
+                    <td className="py-3 px-4 text-emerald-800">
+                      {accounting.totalDebit.toFixed(2)} ر.س
+                    </td>
+                    <td className="py-3 px-4 text-slate-900">
+                      {accounting.totalCredit.toFixed(2)} ر.س
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Financial Statements: Income Statement & Balance Sheet */}
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm border-b border-slate-100 pb-2.5">
+                <BookOpen className="w-4 h-4 text-emerald-600" />
+                قائمة الدخل (الأرباح والخسائر — صافي بدون الضريبة)
+              </h2>
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between py-1">
+                  <span className="text-slate-600">إيرادات الاشتراكات (قبل الخصم والضريبة):</span>
+                  <strong className="text-slate-900">
+                    {(accounting.subSubtotal + accounting.totalDiscounts).toFixed(2)} ر.س
+                  </strong>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span className="text-slate-600">إيرادات المبيعات المباشرة (الكاشير):</span>
+                  <strong className="text-slate-900">
+                    {accounting.directSubtotal.toFixed(2)} ر.س
+                  </strong>
+                </div>
+                <div className="flex justify-between py-1 text-rose-700">
+                  <span>(-) خصومات ترويجية وكوبونات مسموحة:</span>
+                  <strong>-{accounting.totalDiscounts.toFixed(2)} ر.س</strong>
+                </div>
+                <div className="flex justify-between py-2 border-t border-slate-200 text-sm font-extrabold text-emerald-800">
+                  <span>صافي الإيرادات التشغيلية (قبل الضريبة):</span>
+                  <span>{accounting.totalSubtotal.toFixed(2)} ر.س</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <h2 className="font-bold text-slate-900 flex items-center gap-2 text-sm border-b border-slate-100 pb-2.5">
+                <Landmark className="w-4 h-4 text-emerald-600" />
+                قائمة المركز المالي (الأصول والالتزامات)
+              </h2>
+              <div className="space-y-2 text-xs">
+                <div className="font-bold text-slate-700">الأصول المتداولة:</div>
+                <div className="flex justify-between pr-3">
+                  <span className="text-slate-600">الصندوق (النقدية):</span>
+                  <strong>{accounting.cashDebit.toFixed(2)} ر.س</strong>
+                </div>
+                <div className="flex justify-between pr-3">
+                  <span className="text-slate-600">البنك / مدى والتحويلات:</span>
+                  <strong>{accounting.bankDebit.toFixed(2)} ر.س</strong>
+                </div>
+                <div className="flex justify-between pr-3">
+                  <span className="text-slate-600">الذمم المدينة (العملاء):</span>
+                  <strong>{accounting.receivablesDebit.toFixed(2)} ر.س</strong>
+                </div>
+                <div className="flex justify-between py-1.5 border-t border-slate-100 font-extrabold text-slate-900">
+                  <span>إجمالي الأصول:</span>
+                  <span>{accounting.totalAssets.toFixed(2)} ر.س</span>
+                </div>
+
+                <div className="font-bold text-slate-700 pt-2">الالتزامات وحقوق النشاط:</div>
+                <div className="flex justify-between pr-3 text-rose-700">
+                  <span>ضريبة القيمة المضافة المستحقة (ZATCA):</span>
+                  <strong>{accounting.totalVat.toFixed(2)} ر.س</strong>
+                </div>
+                <div className="flex justify-between py-1.5 border-t border-slate-100 font-extrabold text-emerald-800">
+                  <span>صافي حقوق النشاط بعد الالتزامات:</span>
+                  <span>{accounting.netEquity.toFixed(2)} ر.س</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {viewTab === "vat" && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 mb-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
+                <Landmark className="w-5 h-5 text-emerald-600" />
+                تقرير إقرار ضريبة القيمة المضافة (15%) — ZATCA
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                ملخص المبيعات الخاضعة للنسبة الأساسية وضريبة المخرجات المستحقة خلال الفترة المختارة
+              </p>
+            </div>
+            <div className="text-xs font-mono font-bold bg-slate-100 px-3 py-1.5 rounded-lg text-slate-800">
+              الرقم الضريبي: {db.businessProfile.vatNumber}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-right">
+              <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th className="py-3 px-4 font-bold">البند الضريبي</th>
+                  <th className="py-3 px-4 font-bold">المبلغ الخاضع (قبل الضريبة)</th>
+                  <th className="py-3 px-4 font-bold">ضريبة القيمة المضافة (15%)</th>
+                  <th className="py-3 px-4 font-bold">الإجمالي شامل الضريبة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900">
+                    مبيعات الاشتراكات الخاضعة للنسبة الأساسية (15%)
+                  </td>
+                  <td className="py-3 px-4 font-bold">{accounting.subSubtotal.toFixed(2)} ر.س</td>
+                  <td className="py-3 px-4 font-bold text-emerald-700">
+                    {(stats.subscriptionSales - accounting.subSubtotal).toFixed(2)} ر.س
+                  </td>
+                  <td className="py-3 px-4 font-bold">{stats.subscriptionSales.toFixed(2)} ر.س</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900">
+                    المبيعات المباشرة — الكاشير (15%)
+                  </td>
+                  <td className="py-3 px-4 font-bold">{accounting.directSubtotal.toFixed(2)} ر.س</td>
+                  <td className="py-3 px-4 font-bold text-emerald-700">
+                    {(stats.directSalesTotal - accounting.directSubtotal).toFixed(2)} ر.س
+                  </td>
+                  <td className="py-3 px-4 font-bold">{stats.directSalesTotal.toFixed(2)} ر.س</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-700">
+                    صرف وجبات الموظفين المجانية ({stats.staffFreeMealsCount} وجبة)
+                  </td>
+                  <td className="py-3 px-4">0.00 ر.س</td>
+                  <td className="py-3 px-4">0.00 ر.س</td>
+                  <td className="py-3 px-4">0.00 ر.س</td>
+                </tr>
+                <tr className="bg-emerald-50 font-extrabold text-emerald-950 text-sm">
+                  <td className="py-3.5 px-4">إجمالي ضريبة القيمة المضافة المستحقة للسداد</td>
+                  <td className="py-3.5 px-4">{accounting.totalSubtotal.toFixed(2)} ر.س</td>
+                  <td className="py-3.5 px-4 text-emerald-800">{accounting.totalVat.toFixed(2)} ر.س</td>
+                  <td className="py-3.5 px-4">{stats.totalSales.toFixed(2)} ر.س</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
