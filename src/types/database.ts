@@ -355,6 +355,9 @@ export interface DeliveryOrder {
   deliveredAt?: string;
   settledAt?: string;
   settlementId?: string;
+  returnApprovalStatus?: "pending" | "approved" | "rejected";
+  returnResolvedBy?: string;
+  returnResolvedAt?: string;
   createdBy: string;
   createdAt: string;
 }

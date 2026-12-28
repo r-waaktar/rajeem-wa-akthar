@@ -46,6 +46,8 @@ export default function DeliveryManagementPage() {
     toggleExternalDriver,
     createDeliveryOrder,
     updateDeliveryStatus,
+    approveDeliveryReturn,
+    rejectDeliveryReturn,
     settleExternalDriver,
   } = useStore();
 
@@ -110,6 +112,15 @@ export default function DeliveryManagementPage() {
   const allDeliveryOrders = useMemo(() => db.deliveryOrders ?? [], [db.deliveryOrders]);
   const externalDrivers = useMemo(() => db.externalDrivers ?? [], [db.externalDrivers]);
   const settlements = useMemo(() => db.driverSettlements ?? [], [db.driverSettlements]);
+  const pendingManagerReturns = useMemo(
+    () =>
+      activeStaff.role === "admin"
+        ? allDeliveryOrders.filter(
+            (o) => o.status === "returned" && o.returnApprovalStatus === "pending"
+          )
+        : [],
+    [allDeliveryOrders, activeStaff.role]
+  );
 
   const visibleOrders = useMemo(() => {
     return allDeliveryOrders.filter((o) => {
@@ -389,6 +400,66 @@ export default function DeliveryManagementPage() {
         )}
       </div>
 
+      {/* Pending Return Approvals for Manager */}
+      {pendingManagerReturns.length > 0 && (
+        <div className="mb-6 bg-rose-50 border border-rose-200 rounded-2xl p-4 space-y-3">
+          <div className="font-extrabold text-rose-900 text-sm flex items-center gap-2">
+            <RotateCcw className="w-4 h-4 text-rose-600" />
+            طلبات مرتجع من الموصل بانتظار تأكيد المدير لإرجاع الكمية لرصيد العميل ({pendingManagerReturns.length})
+          </div>
+          <div className="grid gap-2.5">
+            {pendingManagerReturns.map((ord) => (
+              <div
+                key={ord.id}
+                className="bg-white border border-rose-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <div className="font-extrabold text-slate-900">
+                    {ord.orderNumber} — {ord.customerName} ({ord.itemsSummary})
+                  </div>
+                  <div className="text-slate-600 mt-0.5">
+                    الموصل: {ord.internalDriverName ?? ord.externalDriverName ?? "—"} • السبب:{" "}
+                    <strong className="text-rose-800">{ord.deliveryNotes ?? "لم يستلم العميل"}</strong>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = approveDeliveryReturn(ord.id);
+                      if (!res.ok) setFeedback({ type: "err", text: res.error ?? "تعذر تأكيد المرتجع." });
+                      else
+                        setFeedback({
+                          type: "ok",
+                          text: `تم تأكيد مرتجع الطلب #${ord.orderNumber} وإرجاع الوجبة لرصيد العميل.`,
+                        });
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                  >
+                    تأكيد المرتجع وإرجاع الوجبة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = rejectDeliveryReturn(ord.id);
+                      if (!res.ok) setFeedback({ type: "err", text: res.error ?? "تعذر رفض المرتجع." });
+                      else
+                        setFeedback({
+                          type: "ok",
+                          text: `تم رفض مرتجع الطلب #${ord.orderNumber}.`,
+                        });
+                    }}
+                    className="px-3 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold"
+                  >
+                    رفض
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Tabs (Admin/Cashier sees both Orders and External Drivers Accounting) */}
       {!isDriverOnly && (
         <div className="flex flex-wrap gap-2 mb-5">
@@ -564,6 +635,24 @@ export default function DeliveryManagementPage() {
                     {order.deliveryNotes && (
                       <div className="text-xs bg-amber-50/80 border border-amber-200 rounded-xl px-3 py-2 text-amber-900">
                         <strong>ملاحظات التوصيل:</strong> {order.deliveryNotes}
+                      </div>
+                    )}
+
+                    {order.status === "returned" && order.returnApprovalStatus && (
+                      <div
+                        className={`text-xs font-bold px-3 py-2 rounded-xl border ${
+                          order.returnApprovalStatus === "approved"
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : order.returnApprovalStatus === "rejected"
+                            ? "bg-slate-100 border-slate-200 text-slate-700"
+                            : "bg-rose-50 border-rose-200 text-rose-800"
+                        }`}
+                      >
+                        {order.returnApprovalStatus === "approved"
+                          ? `مؤكد من المدير (${order.returnResolvedBy ?? ""}) — أُعيدت الوجبة لرصيد العميل`
+                          : order.returnApprovalStatus === "rejected"
+                          ? `مرفوض من المدير (${order.returnResolvedBy ?? ""})`
+                          : "بانتظار تأكيد مدير المطعم على المرتجع لإرجاع الوجبة للعميل"}
                       </div>
                     )}
 

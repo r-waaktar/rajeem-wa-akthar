@@ -327,6 +327,7 @@ function initializeSchema(db: DatabaseSync): void {
       delivered_at TEXT,
       settled_at TEXT,
       settlement_id TEXT,
+      extra_data TEXT,
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
@@ -403,6 +404,7 @@ function initializeSchema(db: DatabaseSync): void {
     "ALTER TABLE meal_selections ADD COLUMN action_type TEXT DEFAULT 'issue'",
     "ALTER TABLE promotions ADD COLUMN coupon_code TEXT",
     "ALTER TABLE renewal_requests ADD COLUMN extra_data TEXT",
+    "ALTER TABLE delivery_orders ADD COLUMN extra_data TEXT",
   ];
   for (const sql of migrations) {
     try {
@@ -791,9 +793,14 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     }
 
     const insertDlvOrder = db.prepare(
-      "INSERT INTO delivery_orders (id, order_number, source_type, source_id, customer_id, customer_name, customer_phone, delivery_address, items_summary, delivery_type, internal_driver_id, internal_driver_name, vehicle_plate, external_driver_id, external_driver_name, external_driver_fee, customer_delivery_fee, status, delivery_notes, delivery_photo_url, delivered_at, settled_at, settlement_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO delivery_orders (id, order_number, source_type, source_id, customer_id, customer_name, customer_phone, delivery_address, items_summary, delivery_type, internal_driver_id, internal_driver_name, vehicle_plate, external_driver_id, external_driver_name, external_driver_fee, customer_delivery_fee, status, delivery_notes, delivery_photo_url, delivered_at, settled_at, settlement_id, extra_data, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const o of data.deliveryOrders ?? []) {
+      const extraDlv = JSON.stringify({
+        returnApprovalStatus: o.returnApprovalStatus,
+        returnResolvedBy: o.returnResolvedBy,
+        returnResolvedAt: o.returnResolvedAt,
+      });
       insertDlvOrder.run(
         o.id,
         o.orderNumber,
@@ -818,6 +825,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         o.deliveredAt ?? null,
         o.settledAt ?? null,
         o.settlementId ?? null,
+        extraDlv,
         o.createdBy,
         o.createdAt
       );
@@ -1172,33 +1180,50 @@ export function readFullDatabase(): AppDatabase {
     deliveryOrders: db
       .prepare("SELECT * FROM delivery_orders ORDER BY created_at DESC")
       .all()
-      .map((r) => ({
-        id: String(r.id),
-        orderNumber: String(r.order_number),
-        sourceType: String(r.source_type) as "direct_sale" | "subscription_meal" | "manual",
-        sourceId: r.source_id ? String(r.source_id) : undefined,
-        customerId: r.customer_id ? String(r.customer_id) : undefined,
-        customerName: String(r.customer_name),
-        customerPhone: String(r.customer_phone),
-        deliveryAddress: String(r.delivery_address),
-        itemsSummary: String(r.items_summary),
-        deliveryType: String(r.delivery_type) as "internal" | "external",
-        internalDriverId: r.internal_driver_id ? String(r.internal_driver_id) : undefined,
-        internalDriverName: r.internal_driver_name ? String(r.internal_driver_name) : undefined,
-        vehiclePlate: r.vehicle_plate ? String(r.vehicle_plate) : undefined,
-        externalDriverId: r.external_driver_id ? String(r.external_driver_id) : undefined,
-        externalDriverName: r.external_driver_name ? String(r.external_driver_name) : undefined,
-        externalDriverFee: Number(r.external_driver_fee ?? 0),
-        customerDeliveryFee: r.customer_delivery_fee != null ? Number(r.customer_delivery_fee) : undefined,
-        status: String(r.status) as "pending" | "out_for_delivery" | "delivered" | "delayed" | "returned",
-        deliveryNotes: r.delivery_notes ? String(r.delivery_notes) : undefined,
-        deliveryPhotoUrl: r.delivery_photo_url ? String(r.delivery_photo_url) : undefined,
-        deliveredAt: r.delivered_at ? String(r.delivered_at) : undefined,
-        settledAt: r.settled_at ? String(r.settled_at) : undefined,
-        settlementId: r.settlement_id ? String(r.settlement_id) : undefined,
-        createdBy: String(r.created_by),
-        createdAt: String(r.created_at),
-      })),
+      .map((r) => {
+        let extra: {
+          returnApprovalStatus?: "pending" | "approved" | "rejected";
+          returnResolvedBy?: string;
+          returnResolvedAt?: string;
+        } = {};
+        if (r.extra_data) {
+          try {
+            extra = JSON.parse(String(r.extra_data));
+          } catch {
+            // ignore
+          }
+        }
+        return {
+          id: String(r.id),
+          orderNumber: String(r.order_number),
+          sourceType: String(r.source_type) as "direct_sale" | "subscription_meal" | "manual",
+          sourceId: r.source_id ? String(r.source_id) : undefined,
+          customerId: r.customer_id ? String(r.customer_id) : undefined,
+          customerName: String(r.customer_name),
+          customerPhone: String(r.customer_phone),
+          deliveryAddress: String(r.delivery_address),
+          itemsSummary: String(r.items_summary),
+          deliveryType: String(r.delivery_type) as "internal" | "external",
+          internalDriverId: r.internal_driver_id ? String(r.internal_driver_id) : undefined,
+          internalDriverName: r.internal_driver_name ? String(r.internal_driver_name) : undefined,
+          vehiclePlate: r.vehicle_plate ? String(r.vehicle_plate) : undefined,
+          externalDriverId: r.external_driver_id ? String(r.external_driver_id) : undefined,
+          externalDriverName: r.external_driver_name ? String(r.external_driver_name) : undefined,
+          externalDriverFee: Number(r.external_driver_fee ?? 0),
+          customerDeliveryFee: r.customer_delivery_fee != null ? Number(r.customer_delivery_fee) : undefined,
+          status: String(r.status) as "pending" | "out_for_delivery" | "delivered" | "delayed" | "returned",
+          deliveryNotes: r.delivery_notes ? String(r.delivery_notes) : undefined,
+          deliveryPhotoUrl: r.delivery_photo_url ? String(r.delivery_photo_url) : undefined,
+          deliveredAt: r.delivered_at ? String(r.delivered_at) : undefined,
+          settledAt: r.settled_at ? String(r.settled_at) : undefined,
+          settlementId: r.settlement_id ? String(r.settlement_id) : undefined,
+          returnApprovalStatus: extra.returnApprovalStatus,
+          returnResolvedBy: extra.returnResolvedBy,
+          returnResolvedAt: extra.returnResolvedAt,
+          createdBy: String(r.created_by),
+          createdAt: String(r.created_at),
+        };
+      }),
     driverSettlements: db
       .prepare("SELECT * FROM driver_settlements ORDER BY paid_at DESC")
       .all()

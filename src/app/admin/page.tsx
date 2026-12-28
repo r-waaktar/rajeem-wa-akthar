@@ -22,10 +22,16 @@ import { maskNationalId, maskPhone } from "@/lib/validation";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const { db, hydrated, permissions } = useStore();
+  const { db, hydrated, activeStaff, permissions } = useStore();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expiring" | "expired">("all");
   const [todayIso, setTodayIso] = useState("2026-12-09");
+
+  useEffect(() => {
+    if (hydrated && activeStaff.role === "driver") {
+      router.replace("/admin/delivery");
+    }
+  }, [hydrated, activeStaff.role, router]);
 
   useEffect(() => {
     queueMicrotask(() => {

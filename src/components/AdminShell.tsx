@@ -78,11 +78,28 @@ const NAV_GROUPS: { groupLabel: string; items: NavItem[] }[] = [
 
 function AdminSidebarNav() {
   const pathname = usePathname();
-  const { permissions } = useStore();
+  const { activeStaff, permissions } = useStore();
+
+  const visibleGroups: { groupLabel: string; items: NavItem[] }[] =
+    activeStaff.role === "driver"
+      ? [
+          {
+            groupLabel: "لوحة الموصل",
+            items: [
+              {
+                href: "/admin/delivery",
+                label: "طلبات التوصيل (لوحة الموصل)",
+                icon: Truck,
+                permissionKey: "manageDelivery" as const,
+              },
+            ],
+          },
+        ]
+      : NAV_GROUPS;
 
   return (
     <nav aria-label="قائمة لوحة الإدارة" className="p-3 space-y-4 hidden lg:block">
-      {NAV_GROUPS.map((group) => (
+      {visibleGroups.map((group) => (
         <div key={group.groupLabel}>
           <div className="px-3 mb-1.5 text-[11px] font-extrabold text-slate-400">
             {group.groupLabel}
@@ -228,6 +245,8 @@ export function AdminShell({
     rejectMealRequest,
     approveRenewalRequest,
     rejectRenewalRequest,
+    approveDeliveryReturn,
+    rejectDeliveryReturn,
   } = useStore();
 
   const [requestFeedback, setRequestFeedback] = useState<string | null>(null);
@@ -285,8 +304,15 @@ export function AdminShell({
     return <StaffLoginGate />;
   }
 
-  const pendingRequests = db.mealRequests.filter((r) => r.status === "pending");
-  const pendingRenewals = db.renewalRequests.filter((r) => r.status === "pending");
+  const isDriver = activeStaff.role === "driver";
+  const pendingRequests = isDriver ? [] : db.mealRequests.filter((r) => r.status === "pending");
+  const pendingRenewals = isDriver ? [] : db.renewalRequests.filter((r) => r.status === "pending");
+  const pendingDeliveryReturns =
+    activeStaff.role === "admin"
+      ? (db.deliveryOrders ?? []).filter(
+          (o) => o.status === "returned" && o.returnApprovalStatus === "pending"
+        )
+      : [];
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
@@ -360,6 +386,62 @@ export function AdminShell({
             </button>
           </div>
         </header>
+
+        {/* Pending Delivery Returns Notification Bar (Manager Only) */}
+        {pendingDeliveryReturns.length > 0 && (
+          <div className="bg-rose-50 border-b border-rose-200 px-4 sm:px-6 py-3.5 print:hidden">
+            <div className="max-w-6xl mx-auto space-y-2.5">
+              <div className="flex items-center gap-2 text-rose-900 font-extrabold text-sm">
+                <RotateCcw className="w-4 h-4 text-rose-600" />
+                <span>
+                  طلبات مرتجع توصيل بانتظار تأكيد المدير لإرجاع الكمية لرصيد العميل ({pendingDeliveryReturns.length}):
+                </span>
+              </div>
+
+              <div className="grid gap-2">
+                {pendingDeliveryReturns.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="bg-white border border-rose-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-sm text-xs"
+                  >
+                    <div>
+                      <div className="font-extrabold text-slate-900">
+                        {ord.orderNumber} — {ord.customerName} ({ord.itemsSummary})
+                      </div>
+                      <div className="text-slate-600 mt-0.5">
+                        الموصل: {ord.internalDriverName ?? ord.externalDriverName ?? "—"} • السبب:{" "}
+                        <strong className="text-rose-800">{ord.deliveryNotes ?? "لم يستلم العميل"}</strong>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = approveDeliveryReturn(ord.id);
+                          if (!res.ok) setRequestFeedback(res.error ?? "تعذر تأكيد المرتجع.");
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        تأكيد المرتجع وإرجاع الوجبة للعميل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = rejectDeliveryReturn(ord.id);
+                          if (!res.ok) setRequestFeedback(res.error ?? "تعذر رفض المرتجع.");
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold"
+                      >
+                        رفض
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Pending Renewal Requests Notification Bar */}
         {pendingRenewals.length > 0 && (

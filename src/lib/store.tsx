@@ -349,6 +349,8 @@ interface StoreContextValue {
     orderId: string,
     input: { status: DeliveryStatus; deliveryNotes?: string; deliveryPhotoUrl?: string }
   ) => ActionResult<DeliveryOrder>;
+  approveDeliveryReturn: (orderId: string) => ActionResult;
+  rejectDeliveryReturn: (orderId: string, reason?: string) => ActionResult;
   settleExternalDriver: (input: {
     externalDriverId: string;
     orderIds: string[];
@@ -2792,6 +2794,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           input.status === "delivered"
             ? existing.deliveredAt ?? new Date().toISOString()
             : existing.deliveredAt,
+        returnApprovalStatus:
+          input.status === "returned"
+            ? "pending"
+            : existing.returnApprovalStatus,
       };
 
       commitDb((prev) => ({
@@ -2803,6 +2809,114 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return { ok: true, data: updated };
     },
     [db.deliveryOrders, commitDb]
+  );
+
+  const approveDeliveryReturn = useCallback(
+    (orderId: string): ActionResult => {
+      if (activeStaff.role !== "admin") {
+        return {
+          ok: false,
+          error: "تأكيد المرتجع وإرجاع الرصيد متاح لمدير المطعم فقط.",
+        };
+      }
+      const order = (db.deliveryOrders ?? []).find((o) => o.id === orderId);
+      if (!order) return { ok: false, error: "طلب التوصيل غير موجود." };
+      if (order.status !== "returned") {
+        return { ok: false, error: "هذا الطلب غير مسجل كمرتجع." };
+      }
+      if (order.returnApprovalStatus === "approved") {
+        return { ok: false, error: "تم تأكيد هذا المرتجع مسبقاً." };
+      }
+
+      const nowIso = new Date().toISOString();
+      let restoredSelection: MealSelection | null = null;
+      let targetQuotaId: string | null = null;
+      let restoreQty = 1;
+
+      if (order.sourceType === "subscription_meal" && order.sourceId) {
+        const origSel = db.selections.find((s) => s.id === order.sourceId);
+        if (origSel) {
+          const q = db.quotas.find(
+            (qt) =>
+              qt.subscriptionId === origSel.subscriptionId &&
+              qt.mealId === origSel.mealId
+          );
+          if (q) {
+            targetQuotaId = q.id;
+            restoreQty = origSel.quantity;
+            restoredSelection = {
+              id: makeId("sel"),
+              subscriptionId: origSel.subscriptionId,
+              mealId: origSel.mealId,
+              quantity: origSel.quantity,
+              actionType: "return",
+              selectedAt: nowIso,
+              recordedBy: activeStaff.fullName,
+              notes: `مرتجع توصيل مؤكد من المدير (${order.orderNumber})${
+                order.deliveryNotes ? ` — ${order.deliveryNotes}` : ""
+              }`,
+            };
+          }
+        }
+      }
+
+      commitDb((prev) => ({
+        ...prev,
+        deliveryOrders: (prev.deliveryOrders ?? []).map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                returnApprovalStatus: "approved",
+                returnResolvedBy: activeStaff.fullName,
+                returnResolvedAt: nowIso,
+              }
+            : o
+        ),
+        quotas: targetQuotaId
+          ? prev.quotas.map((q) =>
+              q.id === targetQuotaId
+                ? { ...q, usedCount: Math.max(0, q.usedCount - restoreQty) }
+                : q
+            )
+          : prev.quotas,
+        selections: restoredSelection
+          ? [restoredSelection, ...prev.selections]
+          : prev.selections,
+      }));
+
+      return { ok: true };
+    },
+    [db.deliveryOrders, db.selections, db.quotas, activeStaff.role, activeStaff.fullName, commitDb]
+  );
+
+  const rejectDeliveryReturn = useCallback(
+    (orderId: string, reason?: string): ActionResult => {
+      if (activeStaff.role !== "admin") {
+        return { ok: false, error: "رفض المرتجع متاح لمدير المطعم فقط." };
+      }
+      const order = (db.deliveryOrders ?? []).find((o) => o.id === orderId);
+      if (!order) return { ok: false, error: "طلب التوصيل غير موجود." };
+
+      const nowIso = new Date().toISOString();
+      commitDb((prev) => ({
+        ...prev,
+        deliveryOrders: (prev.deliveryOrders ?? []).map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                returnApprovalStatus: "rejected",
+                returnResolvedBy: activeStaff.fullName,
+                returnResolvedAt: nowIso,
+                deliveryNotes: reason?.trim()
+                  ? `${o.deliveryNotes ? `${o.deliveryNotes} | ` : ""}رفض المدير: ${reason.trim()}`
+                  : o.deliveryNotes,
+              }
+            : o
+        ),
+      }));
+      return { ok: true };
+    },
+    [db.deliveryOrders, activeStaff.role, activeStaff.fullName, commitDb]
   );
 
   const settleExternalDriver = useCallback(
@@ -2951,6 +3065,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     toggleExternalDriver,
     createDeliveryOrder,
     updateDeliveryStatus,
+    approveDeliveryReturn,
+    rejectDeliveryReturn,
     settleExternalDriver,
     recordSubscriptionPayment,
     updateBusinessProfile,
