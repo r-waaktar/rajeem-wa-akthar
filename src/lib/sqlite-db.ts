@@ -293,6 +293,59 @@ function initializeSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_direct_sales_created_at ON direct_sales(created_at);
 
+    CREATE TABLE IF NOT EXISTS external_drivers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      vehicle_info TEXT,
+      default_fee_per_order REAL NOT NULL DEFAULT 15,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS delivery_orders (
+      id TEXT PRIMARY KEY,
+      order_number TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      source_id TEXT,
+      customer_id TEXT,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      delivery_address TEXT NOT NULL,
+      items_summary TEXT NOT NULL,
+      delivery_type TEXT NOT NULL,
+      internal_driver_id TEXT,
+      internal_driver_name TEXT,
+      vehicle_plate TEXT,
+      external_driver_id TEXT,
+      external_driver_name TEXT,
+      external_driver_fee REAL NOT NULL DEFAULT 0,
+      customer_delivery_fee REAL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      delivery_notes TEXT,
+      delivery_photo_url TEXT,
+      delivered_at TEXT,
+      settled_at TEXT,
+      settlement_id TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_delivery_orders_status ON delivery_orders(status);
+
+    CREATE TABLE IF NOT EXISTS driver_settlements (
+      id TEXT PRIMARY KEY,
+      settlement_number TEXT NOT NULL,
+      external_driver_id TEXT NOT NULL,
+      external_driver_name TEXT NOT NULL,
+      order_ids_json TEXT NOT NULL DEFAULT '[]',
+      orders_count INTEGER NOT NULL DEFAULT 0,
+      total_amount REAL NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL,
+      notes TEXT,
+      paid_at TEXT NOT NULL,
+      paid_by TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS staff_users (
       id TEXT PRIMARY KEY,
       full_name TEXT NOT NULL,
@@ -418,6 +471,9 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
       DELETE FROM receipt_vouchers;
       DELETE FROM tax_invoices;
       DELETE FROM direct_sales;
+      DELETE FROM driver_settlements;
+      DELETE FROM delivery_orders;
+      DELETE FROM external_drivers;
       DELETE FROM subscriptions;
       DELETE FROM customers;
       DELETE FROM subscription_packages;
@@ -716,6 +772,73 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         ds.paymentMethod,
         ds.createdBy,
         ds.createdAt
+      );
+    }
+
+    const insertExtDrv = db.prepare(
+      "INSERT INTO external_drivers (id, name, phone, vehicle_info, default_fee_per_order, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const d of data.externalDrivers ?? []) {
+      insertExtDrv.run(
+        d.id,
+        d.name,
+        d.phone,
+        d.vehicleInfo ?? null,
+        d.defaultFeePerOrder ?? 15,
+        d.isActive ? 1 : 0,
+        d.createdAt
+      );
+    }
+
+    const insertDlvOrder = db.prepare(
+      "INSERT INTO delivery_orders (id, order_number, source_type, source_id, customer_id, customer_name, customer_phone, delivery_address, items_summary, delivery_type, internal_driver_id, internal_driver_name, vehicle_plate, external_driver_id, external_driver_name, external_driver_fee, customer_delivery_fee, status, delivery_notes, delivery_photo_url, delivered_at, settled_at, settlement_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const o of data.deliveryOrders ?? []) {
+      insertDlvOrder.run(
+        o.id,
+        o.orderNumber,
+        o.sourceType,
+        o.sourceId ?? null,
+        o.customerId ?? null,
+        o.customerName,
+        o.customerPhone,
+        o.deliveryAddress,
+        o.itemsSummary,
+        o.deliveryType,
+        o.internalDriverId ?? null,
+        o.internalDriverName ?? null,
+        o.vehiclePlate ?? null,
+        o.externalDriverId ?? null,
+        o.externalDriverName ?? null,
+        o.externalDriverFee ?? 0,
+        o.customerDeliveryFee ?? null,
+        o.status,
+        o.deliveryNotes ?? null,
+        o.deliveryPhotoUrl ?? null,
+        o.deliveredAt ?? null,
+        o.settledAt ?? null,
+        o.settlementId ?? null,
+        o.createdBy,
+        o.createdAt
+      );
+    }
+
+    const insertDrvSet = db.prepare(
+      "INSERT INTO driver_settlements (id, settlement_number, external_driver_id, external_driver_name, order_ids_json, orders_count, total_amount, payment_method, notes, paid_at, paid_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const s of data.driverSettlements ?? []) {
+      insertDrvSet.run(
+        s.id,
+        s.settlementNumber,
+        s.externalDriverId,
+        s.externalDriverName,
+        JSON.stringify(s.orderIds ?? []),
+        s.ordersCount ?? 0,
+        s.totalAmount ?? 0,
+        s.paymentMethod,
+        s.notes ?? null,
+        s.paidAt,
+        s.paidBy
       );
     }
 
@@ -1034,6 +1157,64 @@ export function readFullDatabase(): AppDatabase {
     taxInvoices,
     receiptVouchers,
     directSales,
+    externalDrivers: db
+      .prepare("SELECT * FROM external_drivers ORDER BY created_at DESC")
+      .all()
+      .map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        phone: String(r.phone),
+        vehicleInfo: r.vehicle_info ? String(r.vehicle_info) : undefined,
+        defaultFeePerOrder: Number(r.default_fee_per_order ?? 15),
+        isActive: Boolean(r.is_active),
+        createdAt: String(r.created_at),
+      })),
+    deliveryOrders: db
+      .prepare("SELECT * FROM delivery_orders ORDER BY created_at DESC")
+      .all()
+      .map((r) => ({
+        id: String(r.id),
+        orderNumber: String(r.order_number),
+        sourceType: String(r.source_type) as "direct_sale" | "subscription_meal" | "manual",
+        sourceId: r.source_id ? String(r.source_id) : undefined,
+        customerId: r.customer_id ? String(r.customer_id) : undefined,
+        customerName: String(r.customer_name),
+        customerPhone: String(r.customer_phone),
+        deliveryAddress: String(r.delivery_address),
+        itemsSummary: String(r.items_summary),
+        deliveryType: String(r.delivery_type) as "internal" | "external",
+        internalDriverId: r.internal_driver_id ? String(r.internal_driver_id) : undefined,
+        internalDriverName: r.internal_driver_name ? String(r.internal_driver_name) : undefined,
+        vehiclePlate: r.vehicle_plate ? String(r.vehicle_plate) : undefined,
+        externalDriverId: r.external_driver_id ? String(r.external_driver_id) : undefined,
+        externalDriverName: r.external_driver_name ? String(r.external_driver_name) : undefined,
+        externalDriverFee: Number(r.external_driver_fee ?? 0),
+        customerDeliveryFee: r.customer_delivery_fee != null ? Number(r.customer_delivery_fee) : undefined,
+        status: String(r.status) as "pending" | "out_for_delivery" | "delivered" | "delayed" | "returned",
+        deliveryNotes: r.delivery_notes ? String(r.delivery_notes) : undefined,
+        deliveryPhotoUrl: r.delivery_photo_url ? String(r.delivery_photo_url) : undefined,
+        deliveredAt: r.delivered_at ? String(r.delivered_at) : undefined,
+        settledAt: r.settled_at ? String(r.settled_at) : undefined,
+        settlementId: r.settlement_id ? String(r.settlement_id) : undefined,
+        createdBy: String(r.created_by),
+        createdAt: String(r.created_at),
+      })),
+    driverSettlements: db
+      .prepare("SELECT * FROM driver_settlements ORDER BY paid_at DESC")
+      .all()
+      .map((r) => ({
+        id: String(r.id),
+        settlementNumber: String(r.settlement_number),
+        externalDriverId: String(r.external_driver_id),
+        externalDriverName: String(r.external_driver_name),
+        orderIds: JSON.parse(String(r.order_ids_json || "[]")) as string[],
+        ordersCount: Number(r.orders_count ?? 0),
+        totalAmount: Number(r.total_amount ?? 0),
+        paymentMethod: String(r.payment_method) as "cash" | "mada" | "transfer",
+        notes: r.notes ? String(r.notes) : undefined,
+        paidAt: String(r.paid_at),
+        paidBy: String(r.paid_by),
+      })),
     packages,
     staff,
     businessProfile: (settingsMap.get("businessProfile") as BusinessProfile) ?? INITIAL_SEED.businessProfile,
@@ -1182,6 +1363,24 @@ export function saveFullDatabase(incoming: AppDatabase, clientBaseUpdatedAt?: st
           currentServer.directSales,
           incoming.directSales ?? [],
           (d) => d.createdAt,
+          clientBaseUpdatedAt
+        ),
+        externalDrivers: mergeConcurrentRecords(
+          currentServer.externalDrivers ?? [],
+          incoming.externalDrivers ?? [],
+          (d) => d.createdAt,
+          clientBaseUpdatedAt
+        ),
+        deliveryOrders: mergeConcurrentRecords(
+          currentServer.deliveryOrders ?? [],
+          incoming.deliveryOrders ?? [],
+          (d) => d.createdAt,
+          clientBaseUpdatedAt
+        ),
+        driverSettlements: mergeConcurrentRecords(
+          currentServer.driverSettlements ?? [],
+          incoming.driverSettlements ?? [],
+          (s) => s.paidAt,
           clientBaseUpdatedAt
         ),
         lastUpdatedAt: new Date().toISOString(),

@@ -142,6 +142,7 @@ export default function StaffPermissionsPage() {
               <option value="admin">{ROLE_LABELS.admin}</option>
               <option value="cashier">{ROLE_LABELS.cashier}</option>
               <option value="kitchen">{ROLE_LABELS.kitchen}</option>
+              <option value="driver">{ROLE_LABELS.driver}</option>
             </select>
           </div>
 
@@ -200,6 +201,7 @@ export default function StaffPermissionsPage() {
                       <option value="admin">{ROLE_LABELS.admin}</option>
                       <option value="cashier">{ROLE_LABELS.cashier}</option>
                       <option value="kitchen">{ROLE_LABELS.kitchen}</option>
+                      <option value="driver">{ROLE_LABELS.driver}</option>
                     </select>
 
                     <button

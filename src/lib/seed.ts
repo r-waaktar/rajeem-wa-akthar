@@ -358,11 +358,25 @@ export const INITIAL_SEED: AppDatabase = {
     { id: "staff-1", fullName: "فهد السبيعي", email: "fahad@rajeem.sa", role: "admin", pinCode: "1111", isActive: true, createdAt: now },
     { id: "staff-2", fullName: "نورة الحربي", email: "noura@rajeem.sa", role: "cashier", pinCode: "2222", isActive: true, createdAt: now },
     { id: "staff-3", fullName: "خالد الشهري", email: "khalid@rajeem.sa", role: "kitchen", pinCode: "3333", isActive: true, createdAt: now },
+    { id: "staff-4", fullName: "سعد الدوسري (موصل)", email: "saad@rajeem.sa", role: "driver", pinCode: "4444", isActive: true, createdAt: now },
   ],
   mealRequests: [],
   renewalRequests: [],
   complaints: [],
   directSales: [],
+  externalDrivers: [
+    {
+      id: "ext-drv-1",
+      name: "أبو فهد (توصيل خارجي)",
+      phone: "0550001122",
+      vehicleInfo: "سيارة خاصة",
+      defaultFeePerOrder: 15,
+      isActive: true,
+      createdAt: now,
+    },
+  ],
+  deliveryOrders: [],
+  driverSettlements: [],
   promotions: [
     {
       id: "promo-1",

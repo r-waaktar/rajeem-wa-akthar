@@ -31,6 +31,24 @@ export default function DirectSalesPosPage() {
   const [staffName, setStaffName] = useState(activeStaff.fullName);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
 
+  const [deliveryMode, setDeliveryMode] = useState<"none" | "internal" | "external">("none");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [internalDriverId, setInternalDriverId] = useState("");
+  const [vehiclePlate, setVehiclePlate] = useState("سيارة المطعم");
+  const [externalDriverId, setExternalDriverId] = useState("");
+  const [externalDriverFee, setExternalDriverFee] = useState<number>(15);
+  const [customerDeliveryFee, setCustomerDeliveryFee] = useState<number>(0);
+  const [deliveryNotes, setDeliveryNotes] = useState("");
+
+  const internalDrivers = useMemo(
+    () => db.staff.filter((s) => s.isActive && s.role === "driver"),
+    [db.staff]
+  );
+  const activeExternalDrivers = useMemo(
+    () => (db.externalDrivers ?? []).filter((d) => d.isActive),
+    [db.externalDrivers]
+  );
+
   const [issuedInvoice, setIssuedInvoice] = useState<TaxInvoice | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
@@ -59,8 +77,10 @@ export default function DirectSalesPosPage() {
 
   const totalAmount = useMemo(() => {
     if (saleKind === "staff_free") return 0;
-    return cartItems.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
-  }, [cartItems, saleKind]);
+    const itemsSum = cartItems.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
+    const delFee = deliveryMode !== "none" ? Math.max(0, Number(customerDeliveryFee || 0)) : 0;
+    return itemsSum + delFee;
+  }, [cartItems, saleKind, deliveryMode, customerDeliveryFee]);
 
   if (!permissions.recordMeal) {
     return (
@@ -97,6 +117,27 @@ export default function DirectSalesPosPage() {
       staffName,
       paymentMethod,
       items: cartItems.map((i) => ({ mealId: i.mealId, quantity: i.quantity })),
+      delivery:
+        deliveryMode !== "none"
+          ? {
+              deliveryType: deliveryMode,
+              deliveryAddress,
+              internalDriverId:
+                deliveryMode === "internal"
+                  ? internalDriverId || internalDrivers[0]?.id
+                  : undefined,
+              vehiclePlate: deliveryMode === "internal" ? vehiclePlate : undefined,
+              externalDriverId:
+                deliveryMode === "external"
+                  ? externalDriverId || activeExternalDrivers[0]?.id
+                  : undefined,
+              externalDriverFee:
+                deliveryMode === "external" ? externalDriverFee : 0,
+              customerDeliveryFee:
+                saleKind === "walk_in" ? customerDeliveryFee : 0,
+              deliveryNotes,
+            }
+          : undefined,
     });
 
     if (!res.ok || !res.data) {
@@ -107,13 +148,21 @@ export default function DirectSalesPosPage() {
     setCart({});
     setCustomerName("");
     setCustomerPhone("");
+    setDeliveryMode("none");
+    setDeliveryAddress("");
+    setDeliveryNotes("");
+    setCustomerDeliveryFee(0);
     setIssuedInvoice(res.data.invoice);
     setFeedback({
       type: "ok",
       text:
         saleKind === "staff_free"
           ? `تم صرف الوجبة المجانية للموظف (${staffName}) وإصدار سند/فاتورة #${res.data.invoice.invoiceNumber}.`
-          : `تم تسجيل البيع المباشر وإصدار الفاتورة الضريبية #${res.data.invoice.invoiceNumber} بنجاح.`,
+          : `تم تسجيل البيع المباشر وإصدار الفاتورة الضريبية #${res.data.invoice.invoiceNumber}${
+              res.data.deliveryOrder
+                ? ` مع طلب التوصيل #${res.data.deliveryOrder.orderNumber}`
+                : ""
+            } بنجاح.`,
     });
   };
 
@@ -361,6 +410,158 @@ export default function DirectSalesPosPage() {
               </select>
             </div>
           )}
+
+          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+            <label className="block text-xs font-bold text-slate-700">
+              خيار التوصيل
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              {[
+                { id: "none", label: "استلام من المطعم" },
+                { id: "internal", label: "سيارة المطعم" },
+                { id: "external", label: "موصل خارجي" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    setDeliveryMode(opt.id as "none" | "internal" | "external")
+                  }
+                  className={`py-2 px-2 rounded-xl font-bold border transition-colors ${
+                    deliveryMode === opt.id
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {deliveryMode !== "none" && (
+              <div className="space-y-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    عنوان التوصيل *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={deliveryAddress}
+                    onChange={(e) => setDeliveryAddress(e.target.value)}
+                    placeholder="الحي، الشارع، رقم المبنى..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  />
+                </div>
+
+                {deliveryMode === "internal" ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">
+                        الموظف الموصل *
+                      </label>
+                      <select
+                        value={internalDriverId || internalDrivers[0]?.id || ""}
+                        onChange={(e) => setInternalDriverId(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                      >
+                        {internalDrivers.length === 0 ? (
+                          <option value="">لا يوجد موصل داخلي مفعل</option>
+                        ) : (
+                          internalDrivers.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.fullName}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">
+                        السيارة / اللوحة
+                      </label>
+                      <input
+                        type="text"
+                        value={vehiclePlate}
+                        onChange={(e) => setVehiclePlate(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">
+                        الموصل الخارجي *
+                      </label>
+                      <select
+                        value={externalDriverId || activeExternalDrivers[0]?.id || ""}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setExternalDriverId(id);
+                          const found = activeExternalDrivers.find((d) => d.id === id);
+                          if (found) setExternalDriverFee(found.defaultFeePerOrder);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                      >
+                        {activeExternalDrivers.length === 0 ? (
+                          <option value="">أضف موصل خارجي أولاً</option>
+                        ) : (
+                          activeExternalDrivers.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name} ({d.defaultFeePerOrder} ر.س)
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">
+                        أجرة الموصل (ر.س)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        value={externalDriverFee}
+                        onChange={(e) => setExternalDriverFee(Number(e.target.value))}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {saleKind === "walk_in" && (
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">
+                      رسوم التوصيل على العميل (ر.س — اختياري)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={customerDeliveryFee}
+                      onChange={(e) => setCustomerDeliveryFee(Number(e.target.value))}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    ملاحظات التوصيل (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    value={deliveryNotes}
+                    onChange={(e) => setDeliveryNotes(e.target.value)}
+                    placeholder="وقت التسليم المطلوب أو ملاحظات..."
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-sm font-extrabold">
             <span>الإجمالي شامل الضريبة:</span>

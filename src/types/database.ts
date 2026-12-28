@@ -1,4 +1,4 @@
-export type StaffRole = "admin" | "cashier" | "kitchen";
+export type StaffRole = "admin" | "cashier" | "kitchen" | "driver";
 
 export type SubscriptionStatus = "active" | "expired" | "paused";
 
@@ -304,6 +304,75 @@ export interface OtpStaffPreview {
   expiresAt: string;
 }
 
+export type DeliveryType = "internal" | "external";
+
+export type DeliveryStatus =
+  | "pending"
+  | "out_for_delivery"
+  | "delivered"
+  | "delayed"
+  | "returned";
+
+export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
+  pending: "بانتظار التوصيل",
+  out_for_delivery: "في الطريق للعميل",
+  delivered: "تم التسليم",
+  delayed: "تأخير في التوصيل",
+  returned: "مرتجع (لم يستلم العميل)",
+};
+
+export interface ExternalDriver {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleInfo?: string;
+  defaultFeePerOrder: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface DeliveryOrder {
+  id: string;
+  orderNumber: string;
+  sourceType: "direct_sale" | "subscription_meal" | "manual";
+  sourceId?: string;
+  customerId?: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  itemsSummary: string;
+  deliveryType: DeliveryType;
+  internalDriverId?: string;
+  internalDriverName?: string;
+  vehiclePlate?: string;
+  externalDriverId?: string;
+  externalDriverName?: string;
+  externalDriverFee: number;
+  customerDeliveryFee?: number;
+  status: DeliveryStatus;
+  deliveryNotes?: string;
+  deliveryPhotoUrl?: string;
+  deliveredAt?: string;
+  settledAt?: string;
+  settlementId?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface DriverSettlement {
+  id: string;
+  settlementNumber: string;
+  externalDriverId: string;
+  externalDriverName: string;
+  orderIds: string[];
+  ordersCount: number;
+  totalAmount: number;
+  paymentMethod: PaymentMethod;
+  notes?: string;
+  paidAt: string;
+  paidBy: string;
+}
+
 export interface AppDatabase {
   categories: Category[];
   meals: Meal[];
@@ -318,6 +387,9 @@ export interface AppDatabase {
   taxInvoices: TaxInvoice[];
   receiptVouchers: ReceiptVoucher[];
   directSales: DirectSale[];
+  externalDrivers?: ExternalDriver[];
+  deliveryOrders?: DeliveryOrder[];
+  driverSettlements?: DriverSettlement[];
   packages: SubscriptionPackage[];
   staff: StaffUser[];
   businessProfile: BusinessProfile;
@@ -349,6 +421,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
   admin: "مدير النظام",
   cashier: "موظف اشتراكات",
   kitchen: "موظف مطبخ",
+  driver: "موصل طلبات (سيارة المطعم)",
 };
 
 export const ROLE_PERMISSIONS: Record<
@@ -362,6 +435,7 @@ export const ROLE_PERMISSIONS: Record<
     editCustomerAndSub: boolean;
     createSubscription: boolean;
     recordMeal: boolean;
+    manageDelivery: boolean;
     manageStaff: boolean;
   }
 > = {
@@ -374,6 +448,7 @@ export const ROLE_PERMISSIONS: Record<
     editCustomerAndSub: true,
     createSubscription: true,
     recordMeal: true,
+    manageDelivery: true,
     manageStaff: true,
   },
   cashier: {
@@ -385,6 +460,7 @@ export const ROLE_PERMISSIONS: Record<
     editCustomerAndSub: false,
     createSubscription: true,
     recordMeal: true,
+    manageDelivery: true,
     manageStaff: false,
   },
   kitchen: {
@@ -396,6 +472,19 @@ export const ROLE_PERMISSIONS: Record<
     editCustomerAndSub: false,
     createSubscription: false,
     recordMeal: true,
+    manageDelivery: true,
+    manageStaff: false,
+  },
+  driver: {
+    manageCatalog: false,
+    managePackages: false,
+    manageFinance: false,
+    managePromotions: false,
+    manageComplaints: false,
+    editCustomerAndSub: false,
+    createSubscription: false,
+    recordMeal: false,
+    manageDelivery: true,
     manageStaff: false,
   },
 };

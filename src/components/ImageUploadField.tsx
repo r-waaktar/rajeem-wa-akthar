@@ -45,10 +45,12 @@ export function ImageUploadField({
   label = "صورة (اختياري)",
   value,
   onChange,
+  capture,
 }: {
   label?: string;
   value?: string;
   onChange: (val: string) => void;
+  capture?: "environment" | "user";
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -85,6 +87,7 @@ export function ImageUploadField({
             ref={inputRef}
             type="file"
             accept="image/*"
+            capture={capture}
             onChange={handleFile}
             className="hidden"
           />

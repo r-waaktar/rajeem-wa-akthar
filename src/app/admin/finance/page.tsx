@@ -156,28 +156,69 @@ export default function FinancePage() {
       filteredInvoices.reduce((acc, i) => acc + (i.discountAmount ?? 0), 0).toFixed(2)
     );
 
-    const cashDebit = Number(stats.byMethod.cash.toFixed(2));
-    const bankDebit = Number((stats.byMethod.mada + stats.byMethod.transfer).toFixed(2));
+    const cashCollected = Number(stats.byMethod.cash.toFixed(2));
+    const bankCollected = Number((stats.byMethod.mada + stats.byMethod.transfer).toFixed(2));
+
+    const periodDeliveryOrders = (db.deliveryOrders ?? []).filter(
+      (o) => o.deliveryType === "external" && matchesPeriod(o.createdAt)
+    );
+    const periodSettlements = (db.driverSettlements ?? []).filter((s) =>
+      matchesPeriod(s.paidAt)
+    );
+    const externalDeliveryExpense = Number(
+      periodDeliveryOrders.reduce((acc, o) => acc + (o.externalDriverFee ?? 0), 0).toFixed(2)
+    );
+    const settledCash = Number(
+      periodSettlements
+        .filter((s) => s.paymentMethod === "cash")
+        .reduce((acc, s) => acc + s.totalAmount, 0)
+        .toFixed(2)
+    );
+    const settledBank = Number(
+      periodSettlements
+        .filter((s) => s.paymentMethod !== "cash")
+        .reduce((acc, s) => acc + s.totalAmount, 0)
+        .toFixed(2)
+    );
+    const externalDeliverySettled = Number((settledCash + settledBank).toFixed(2));
+    const netDriverDiff = Number((externalDeliveryExpense - externalDeliverySettled).toFixed(2));
+    const driverPayableCredit = netDriverDiff > 0 ? netDriverDiff : 0;
+    const driverPrepaidDebit = netDriverDiff < 0 ? Math.abs(netDriverDiff) : 0;
+
+    const netCash = Number((cashCollected - settledCash).toFixed(2));
+    const cashDebit = netCash >= 0 ? netCash : 0;
+    const cashCredit = netCash < 0 ? Math.abs(netCash) : 0;
+
+    const netBank = Number((bankCollected - settledBank).toFixed(2));
+    const bankDebit = netBank >= 0 ? netBank : 0;
+    const bankCredit = netBank < 0 ? Math.abs(netBank) : 0;
+
     const netReceivableDiff = Number((stats.totalSales - stats.collected).toFixed(2));
     const receivablesDebit = netReceivableDiff > 0 ? netReceivableDiff : 0;
     const priorCollectionsCredit = netReceivableDiff < 0 ? Math.abs(netReceivableDiff) : 0;
 
     const trialRows = [
-      { code: "1101", name: "الصندوق (النقدية بالفرع)", category: "أصول متداولة", debit: cashDebit, credit: 0 },
-      { code: "1102", name: "البنك وحسابات مدى والتحويلات", category: "أصول متداولة", debit: bankDebit, credit: 0 },
+      { code: "1101", name: "الصندوق (النقدية بالفرع)", category: "أصول متداولة", debit: cashDebit, credit: cashCredit },
+      { code: "1102", name: "البنك وحسابات مدى والتحويلات", category: "أصول متداولة", debit: bankDebit, credit: bankCredit },
       { code: "1103", name: "الذمم المدينة (عملاء الاشتراكات)", category: "أصول متداولة", debit: receivablesDebit, credit: priorCollectionsCredit },
+      ...(driverPrepaidDebit > 0
+        ? [{ code: "1104", name: "دفعات مقدمة لموصلين خارجيين", category: "أصول متداولة", debit: driverPrepaidDebit, credit: 0 }]
+        : []),
       { code: "4103", name: "خصومات ترويجية وكوبونات مسموحة", category: "مصروفات / خصومات", debit: totalDiscounts, credit: 0 },
+      { code: "5101", name: "مصروفات التوصيل الخارجي (أجور المناديب)", category: "مصروفات تشغيلية", debit: externalDeliveryExpense, credit: 0 },
       { code: "4101", name: "إيرادات مبيعات الاشتراكات (صافي قبل الضريبة)", category: "إيرادات", debit: 0, credit: Number((subSubtotal + totalDiscounts).toFixed(2)) },
       { code: "4102", name: "إيرادات المبيعات المباشرة — الكاشير (قبل الضريبة)", category: "إيرادات", debit: 0, credit: Number(directSubtotal.toFixed(2)) },
       { code: "2101", name: "ضريبة القيمة المضافة المستحقة (مخرجات 15%)", category: "التزامات متداولة", debit: 0, credit: totalVat },
+      { code: "2102", name: "مستحقات موصلين خارجيين (غير مسددة)", category: "التزامات متداولة", debit: 0, credit: driverPayableCredit },
     ];
 
     const totalDebit = Number(trialRows.reduce((a, r) => a + r.debit, 0).toFixed(2));
     const totalCredit = Number(trialRows.reduce((a, r) => a + r.credit, 0).toFixed(2));
 
-    const totalAssets = Number((cashDebit + bankDebit + receivablesDebit).toFixed(2));
-    const totalLiabilities = Number((totalVat + priorCollectionsCredit).toFixed(2));
+    const totalAssets = Number((cashDebit + bankDebit + receivablesDebit + driverPrepaidDebit).toFixed(2));
+    const totalLiabilities = Number((totalVat + priorCollectionsCredit + driverPayableCredit + cashCredit + bankCredit).toFixed(2));
     const netEquity = Number((totalAssets - totalLiabilities).toFixed(2));
+    const netOperatingProfit = Number((totalSubtotal - externalDeliveryExpense).toFixed(2));
 
     return {
       subSubtotal: Number(subSubtotal.toFixed(2)),
@@ -185,6 +226,10 @@ export default function FinancePage() {
       totalSubtotal,
       totalVat,
       totalDiscounts,
+      externalDeliveryExpense,
+      externalDeliverySettled,
+      driverPayableCredit,
+      netOperatingProfit,
       cashDebit,
       bankDebit,
       receivablesDebit,
@@ -196,7 +241,7 @@ export default function FinancePage() {
       totalCredit,
       isBalanced: Math.abs(totalDebit - totalCredit) < 0.05,
     };
-  }, [filteredInvoices, stats]);
+  }, [filteredInvoices, stats, db.deliveryOrders, db.driverSettlements, period, selectedDay, selectedMonth, selectedYear, dateFrom, dateTo]);
 
   if (!permissions.manageFinance) {
     return (
@@ -502,9 +547,13 @@ export default function FinancePage() {
                   <span>(-) خصومات ترويجية وكوبونات مسموحة:</span>
                   <strong>-{accounting.totalDiscounts.toFixed(2)} ر.س</strong>
                 </div>
+                <div className="flex justify-between py-1 text-amber-800">
+                  <span>(-) مصروفات التوصيل الخارجي:</span>
+                  <strong>-{accounting.externalDeliveryExpense.toFixed(2)} ر.س</strong>
+                </div>
                 <div className="flex justify-between py-2 border-t border-slate-200 text-sm font-extrabold text-emerald-800">
-                  <span>صافي الإيرادات التشغيلية (قبل الضريبة):</span>
-                  <span>{accounting.totalSubtotal.toFixed(2)} ر.س</span>
+                  <span>صافي الربح التشغيلي (قبل الضريبة):</span>
+                  <span>{accounting.netOperatingProfit.toFixed(2)} ر.س</span>
                 </div>
               </div>
             </div>
@@ -537,6 +586,10 @@ export default function FinancePage() {
                 <div className="flex justify-between pr-3 text-rose-700">
                   <span>ضريبة القيمة المضافة المستحقة (ZATCA):</span>
                   <strong>{accounting.totalVat.toFixed(2)} ر.س</strong>
+                </div>
+                <div className="flex justify-between pr-3 text-amber-800">
+                  <span>مستحقات موصلين خارجيين (غير مسددة):</span>
+                  <strong>{accounting.driverPayableCredit.toFixed(2)} ر.س</strong>
                 </div>
                 <div className="flex justify-between py-1.5 border-t border-slate-100 font-extrabold text-emerald-800">
                   <span>صافي حقوق النشاط بعد الالتزامات:</span>

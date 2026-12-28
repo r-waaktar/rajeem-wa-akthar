@@ -144,6 +144,9 @@ export function buildCustomerScopedDb(db: AppDatabase, customerId: string): AppD
     taxInvoices: db.taxInvoices.filter((inv) => inv.customerId === customerId),
     receiptVouchers: db.receiptVouchers.filter((rv) => rv.customerId === customerId),
     directSales: [],
+    externalDrivers: [],
+    deliveryOrders: [],
+    driverSettlements: [],
     staff: [],
     businessProfile: {
       sellerName: db.businessProfile.sellerName,
@@ -164,7 +167,7 @@ export function buildCustomerScopedDb(db: AppDatabase, customerId: string): AppD
 }
 
 export function buildStaffScopedDb(db: AppDatabase, role: StaffRole): AppDatabase {
-  const hideFinance = role === "kitchen";
+  const hideFinance = role === "kitchen" || role === "driver";
   return {
     ...db,
     // NEVER return staff PIN hashes or customer password hashes to the browser
@@ -178,6 +181,7 @@ export function buildStaffScopedDb(db: AppDatabase, role: StaffRole): AppDatabas
     taxInvoices: hideFinance ? [] : db.taxInvoices,
     receiptVouchers: hideFinance ? [] : db.receiptVouchers,
     directSales: hideFinance ? [] : db.directSales,
+    driverSettlements: hideFinance ? [] : (db.driverSettlements ?? []),
     auditLogs: role === "admin" ? readAuditLogs(50) : [],
     otpPreviews: listActiveOtpPreviews(),
   };

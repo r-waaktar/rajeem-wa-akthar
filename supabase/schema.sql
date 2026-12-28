@@ -233,13 +233,66 @@ CREATE TABLE IF NOT EXISTS staff_users (
   id TEXT PRIMARY KEY,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'cashier' CHECK (role IN ('admin', 'cashier', 'kitchen')),
+  role TEXT NOT NULL DEFAULT 'cashier' CHECK (role IN ('admin', 'cashier', 'kitchen', 'driver')),
   pin_code TEXT NOT NULL DEFAULT '1111',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 16. إعدادات النظام المرنة
+-- 16. الموصلين الخارجيين وطلبات التوصيل وتسويات الموصلين
+CREATE TABLE IF NOT EXISTS external_drivers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  vehicle_info TEXT,
+  default_fee_per_order NUMERIC(10, 2) NOT NULL DEFAULT 15,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS delivery_orders (
+  id TEXT PRIMARY KEY,
+  order_number TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  source_id TEXT,
+  customer_id TEXT,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  delivery_address TEXT NOT NULL,
+  items_summary TEXT NOT NULL,
+  delivery_type TEXT NOT NULL CHECK (delivery_type IN ('internal', 'external')),
+  internal_driver_id TEXT,
+  internal_driver_name TEXT,
+  vehicle_plate TEXT,
+  external_driver_id TEXT,
+  external_driver_name TEXT,
+  external_driver_fee NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  customer_delivery_fee NUMERIC(10, 2),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'out_for_delivery', 'delivered', 'delayed', 'returned')),
+  delivery_notes TEXT,
+  delivery_photo_url TEXT,
+  delivered_at TIMESTAMPTZ,
+  settled_at TIMESTAMPTZ,
+  settlement_id TEXT,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS driver_settlements (
+  id TEXT PRIMARY KEY,
+  settlement_number TEXT NOT NULL,
+  external_driver_id TEXT NOT NULL,
+  external_driver_name TEXT NOT NULL,
+  order_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  orders_count INTEGER NOT NULL DEFAULT 0,
+  total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL,
+  notes TEXT,
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  paid_by TEXT NOT NULL
+);
+
+-- 17. إعدادات النظام المرنة
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value_json JSONB NOT NULL,

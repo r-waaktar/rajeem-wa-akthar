@@ -9,7 +9,12 @@ import {
   ComplaintType,
   Customer,
   CustomerComplaint,
+  DeliveryOrder,
+  DeliveryStatus,
+  DeliveryType,
   DirectSale,
+  DriverSettlement,
+  ExternalDriver,
   Meal,
   MealRequest,
   MealSelection,
@@ -306,7 +311,50 @@ interface StoreContextValue {
     staffName?: string;
     paymentMethod: PaymentMethod;
     items: { mealId: string; quantity: number }[];
-  }) => ActionResult<{ sale: DirectSale; invoice: TaxInvoice }>;
+    delivery?: {
+      deliveryType: DeliveryType;
+      deliveryAddress: string;
+      internalDriverId?: string;
+      vehiclePlate?: string;
+      externalDriverId?: string;
+      externalDriverFee?: number;
+      customerDeliveryFee?: number;
+      deliveryNotes?: string;
+    };
+  }) => ActionResult<{ sale: DirectSale; invoice: TaxInvoice; deliveryOrder?: DeliveryOrder }>;
+  addExternalDriver: (input: {
+    name: string;
+    phone: string;
+    vehicleInfo?: string;
+    defaultFeePerOrder: number;
+  }) => ActionResult<ExternalDriver>;
+  toggleExternalDriver: (id: string) => void;
+  createDeliveryOrder: (input: {
+    sourceType: "direct_sale" | "subscription_meal" | "manual";
+    sourceId?: string;
+    customerId?: string;
+    customerName: string;
+    customerPhone: string;
+    deliveryAddress: string;
+    itemsSummary: string;
+    deliveryType: DeliveryType;
+    internalDriverId?: string;
+    vehiclePlate?: string;
+    externalDriverId?: string;
+    externalDriverFee?: number;
+    customerDeliveryFee?: number;
+    deliveryNotes?: string;
+  }) => ActionResult<DeliveryOrder>;
+  updateDeliveryStatus: (
+    orderId: string,
+    input: { status: DeliveryStatus; deliveryNotes?: string; deliveryPhotoUrl?: string }
+  ) => ActionResult<DeliveryOrder>;
+  settleExternalDriver: (input: {
+    externalDriverId: string;
+    orderIds: string[];
+    paymentMethod: PaymentMethod;
+    notes?: string;
+  }) => ActionResult<DriverSettlement>;
   recordSubscriptionPayment: (
     subscriptionId: string,
     payment: { amount: number; paymentMethod: PaymentMethod; notes?: string }
@@ -683,6 +731,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         editCustomerAndSub: false,
         createSubscription: false,
         recordMeal: false,
+        manageDelivery: false,
         manageStaff: false,
       };
     }
@@ -2260,10 +2309,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       staffName?: string;
       paymentMethod: PaymentMethod;
       items: { mealId: string; quantity: number }[];
-    }): ActionResult<{ sale: DirectSale; invoice: TaxInvoice }> => {
+      delivery?: {
+        deliveryType: DeliveryType;
+        deliveryAddress: string;
+        internalDriverId?: string;
+        vehiclePlate?: string;
+        externalDriverId?: string;
+        externalDriverFee?: number;
+        customerDeliveryFee?: number;
+        deliveryNotes?: string;
+      };
+    }): ActionResult<{ sale: DirectSale; invoice: TaxInvoice; deliveryOrder?: DeliveryOrder }> => {
       const validItems = input.items.filter((i) => i.quantity > 0);
       if (validItems.length === 0) {
         return { ok: false, error: "يرجى اختيار وجبة واحدة على الأقل." };
+      }
+
+      if (input.delivery) {
+        if (!input.delivery.deliveryAddress.trim()) {
+          return { ok: false, error: "يرجى إدخال عنوان التوصيل." };
+        }
+        if (input.delivery.deliveryType === "internal" && !input.delivery.internalDriverId) {
+          return { ok: false, error: "يرجى اختيار الموظف الموصل (سيارة المطعم)." };
+        }
+        if (input.delivery.deliveryType === "external" && !input.delivery.externalDriverId) {
+          return { ok: false, error: "يرجى اختيار الموصل الخارجي." };
+        }
       }
 
       const detailedItems = validItems.map((it) => {
@@ -2277,14 +2348,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      const totalAmount =
+      const itemsTotal =
         input.saleKind === "staff_free"
           ? 0
-          : Number(
-              detailedItems
-                .reduce((acc, it) => acc + it.unitPrice * it.quantity, 0)
-                .toFixed(2)
-            );
+          : detailedItems.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
+      const custDeliveryFee =
+        input.saleKind === "staff_free"
+          ? 0
+          : Math.max(0, Number(input.delivery?.customerDeliveryFee ?? 0));
+      const totalAmount = Number((itemsTotal + custDeliveryFee).toFixed(2));
 
       const nowIso = new Date().toISOString();
       const vat = calculateVatBreakdown(totalAmount);
@@ -2308,7 +2380,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         packageName:
           input.saleKind === "staff_free"
             ? "صرف وجبة مجانية للموظفين"
-            : `مبيعات مباشرة (${detailedItems.map((i) => `${i.mealName} ×${i.quantity}`).join("، ")})`,
+            : `مبيعات مباشرة (${detailedItems.map((i) => `${i.mealName} ×${i.quantity}`).join("، ")})${
+                custDeliveryFee > 0 ? ` + توصيل ${custDeliveryFee} ر.س` : ""
+              }`,
         items: detailedItems,
         subtotal: vat.subtotal,
         vatAmount: vat.vatAmount,
@@ -2366,16 +2440,317 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             }
           : null;
 
+      let createdDelivery: DeliveryOrder | undefined;
+      if (input.delivery) {
+        const internalDrv =
+          input.delivery.deliveryType === "internal"
+            ? db.staff.find((s) => s.id === input.delivery?.internalDriverId)
+            : undefined;
+        const externalDrv =
+          input.delivery.deliveryType === "external"
+            ? (db.externalDrivers ?? []).find(
+                (d) => d.id === input.delivery?.externalDriverId
+              )
+            : undefined;
+        const existingNums = (db.deliveryOrders ?? []).map((o) => o.orderNumber);
+        let maxN = 1000;
+        for (const num of existingNums) {
+          const m = num.match(/(\d+)$/);
+          if (m && Number(m[1]) > maxN) maxN = Number(m[1]);
+        }
+        createdDelivery = {
+          id: makeId("dlv"),
+          orderNumber: `DLV-${maxN + 1}`,
+          sourceType: "direct_sale",
+          sourceId: sale.id,
+          customerName: displayCustomer,
+          customerPhone: input.customerPhone?.trim() || "غير محدد",
+          deliveryAddress: input.delivery.deliveryAddress.trim(),
+          itemsSummary: detailedItems
+            .map((i) => `${i.mealName} ×${i.quantity}`)
+            .join("، "),
+          deliveryType: input.delivery.deliveryType,
+          internalDriverId: internalDrv?.id,
+          internalDriverName: internalDrv?.fullName,
+          vehiclePlate: input.delivery.vehiclePlate?.trim() || "سيارة المطعم",
+          externalDriverId: externalDrv?.id,
+          externalDriverName: externalDrv?.name,
+          externalDriverFee:
+            input.delivery.deliveryType === "external"
+              ? Math.max(
+                  0,
+                  Number(
+                    input.delivery.externalDriverFee ??
+                      externalDrv?.defaultFeePerOrder ??
+                      15
+                  )
+                )
+              : 0,
+          customerDeliveryFee: custDeliveryFee,
+          status: "pending",
+          deliveryNotes: input.delivery.deliveryNotes?.trim() || undefined,
+          createdBy: activeStaff.fullName,
+          createdAt: nowIso,
+        };
+      }
+
       commitDb((prev) => ({
         ...prev,
         directSales: [sale, ...prev.directSales],
         taxInvoices: [invoice, ...prev.taxInvoices],
-        receiptVouchers: voucher ? [voucher, ...prev.receiptVouchers] : prev.receiptVouchers,
+        receiptVouchers: voucher
+          ? [voucher, ...prev.receiptVouchers]
+          : prev.receiptVouchers,
+        deliveryOrders: createdDelivery
+          ? [createdDelivery, ...(prev.deliveryOrders ?? [])]
+          : prev.deliveryOrders ?? [],
       }));
 
-      return { ok: true, data: { sale, invoice } };
+      return { ok: true, data: { sale, invoice, deliveryOrder: createdDelivery } };
     },
-    [db.meals, db.taxInvoices, db.receiptVouchers, db.businessProfile, activeStaff.fullName, commitDb]
+    [
+      db.meals,
+      db.staff,
+      db.externalDrivers,
+      db.deliveryOrders,
+      db.taxInvoices,
+      db.receiptVouchers,
+      db.businessProfile,
+      activeStaff.fullName,
+      commitDb,
+    ]
+  );
+
+  const addExternalDriver = useCallback(
+    (input: {
+      name: string;
+      phone: string;
+      vehicleInfo?: string;
+      defaultFeePerOrder: number;
+    }): ActionResult<ExternalDriver> => {
+      if (!input.name.trim() || !input.phone.trim()) {
+        return { ok: false, error: "يرجى إدخال اسم الموصل الخارجي ورقم جواله." };
+      }
+      const phoneCheck = validateSaudiPhone(input.phone);
+      if (!phoneCheck.ok) {
+        return { ok: false, error: phoneCheck.error };
+      }
+      const drv: ExternalDriver = {
+        id: makeId("ext-drv"),
+        name: input.name.trim(),
+        phone: phoneCheck.normalized,
+        vehicleInfo: input.vehicleInfo?.trim() || "سيارة خارجية",
+        defaultFeePerOrder: Math.max(0, Number(input.defaultFeePerOrder || 0)),
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      commitDb((prev) => ({
+        ...prev,
+        externalDrivers: [drv, ...(prev.externalDrivers ?? [])],
+      }));
+      return { ok: true, data: drv };
+    },
+    [commitDb]
+  );
+
+  const toggleExternalDriver = useCallback(
+    (id: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        externalDrivers: (prev.externalDrivers ?? []).map((d) =>
+          d.id === id ? { ...d, isActive: !d.isActive } : d
+        ),
+      }));
+    },
+    [commitDb]
+  );
+
+  const createDeliveryOrder = useCallback(
+    (input: {
+      sourceType: "direct_sale" | "subscription_meal" | "manual";
+      sourceId?: string;
+      customerId?: string;
+      customerName: string;
+      customerPhone: string;
+      deliveryAddress: string;
+      itemsSummary: string;
+      deliveryType: DeliveryType;
+      internalDriverId?: string;
+      vehiclePlate?: string;
+      externalDriverId?: string;
+      externalDriverFee?: number;
+      customerDeliveryFee?: number;
+      deliveryNotes?: string;
+    }): ActionResult<DeliveryOrder> => {
+      if (!input.customerName.trim() || !input.deliveryAddress.trim() || !input.itemsSummary.trim()) {
+        return { ok: false, error: "يرجى إدخال اسم العميل وعنوان التوصيل وتفاصيل الطلب." };
+      }
+      const internalDrv =
+        input.deliveryType === "internal"
+          ? db.staff.find((s) => s.id === input.internalDriverId)
+          : undefined;
+      if (input.deliveryType === "internal" && !internalDrv) {
+        return { ok: false, error: "يرجى اختيار الموظف الموصل (سيارة المطعم)." };
+      }
+      const externalDrv =
+        input.deliveryType === "external"
+          ? (db.externalDrivers ?? []).find((d) => d.id === input.externalDriverId)
+          : undefined;
+      if (input.deliveryType === "external" && !externalDrv) {
+        return { ok: false, error: "يرجى اختيار الموصل الخارجي." };
+      }
+
+      const existingNums = (db.deliveryOrders ?? []).map((o) => o.orderNumber);
+      let maxN = 1000;
+      for (const num of existingNums) {
+        const m = num.match(/(\d+)$/);
+        if (m && Number(m[1]) > maxN) maxN = Number(m[1]);
+      }
+
+      const order: DeliveryOrder = {
+        id: makeId("dlv"),
+        orderNumber: `DLV-${maxN + 1}`,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        customerId: input.customerId,
+        customerName: input.customerName.trim(),
+        customerPhone: input.customerPhone.trim() || "غير محدد",
+        deliveryAddress: input.deliveryAddress.trim(),
+        itemsSummary: input.itemsSummary.trim(),
+        deliveryType: input.deliveryType,
+        internalDriverId: internalDrv?.id,
+        internalDriverName: internalDrv?.fullName,
+        vehiclePlate:
+          input.deliveryType === "internal"
+            ? input.vehiclePlate?.trim() || "سيارة المطعم"
+            : undefined,
+        externalDriverId: externalDrv?.id,
+        externalDriverName: externalDrv?.name,
+        externalDriverFee:
+          input.deliveryType === "external"
+            ? Math.max(
+                0,
+                Number(input.externalDriverFee ?? externalDrv?.defaultFeePerOrder ?? 15)
+              )
+            : 0,
+        customerDeliveryFee:
+          input.customerDeliveryFee != null
+            ? Math.max(0, Number(input.customerDeliveryFee))
+            : undefined,
+        status: "pending",
+        deliveryNotes: input.deliveryNotes?.trim() || undefined,
+        createdBy: activeStaff.fullName,
+        createdAt: new Date().toISOString(),
+      };
+
+      commitDb((prev) => ({
+        ...prev,
+        deliveryOrders: [order, ...(prev.deliveryOrders ?? [])],
+      }));
+      return { ok: true, data: order };
+    },
+    [db.staff, db.externalDrivers, db.deliveryOrders, activeStaff.fullName, commitDb]
+  );
+
+  const updateDeliveryStatus = useCallback(
+    (
+      orderId: string,
+      input: { status: DeliveryStatus; deliveryNotes?: string; deliveryPhotoUrl?: string }
+    ): ActionResult<DeliveryOrder> => {
+      const existing = (db.deliveryOrders ?? []).find((o) => o.id === orderId);
+      if (!existing) return { ok: false, error: "طلب التوصيل غير موجود." };
+
+      const updated: DeliveryOrder = {
+        ...existing,
+        status: input.status,
+        deliveryNotes:
+          input.deliveryNotes !== undefined
+            ? input.deliveryNotes.trim() || undefined
+            : existing.deliveryNotes,
+        deliveryPhotoUrl: input.deliveryPhotoUrl ?? existing.deliveryPhotoUrl,
+        deliveredAt:
+          input.status === "delivered"
+            ? existing.deliveredAt ?? new Date().toISOString()
+            : existing.deliveredAt,
+      };
+
+      commitDb((prev) => ({
+        ...prev,
+        deliveryOrders: (prev.deliveryOrders ?? []).map((o) =>
+          o.id === orderId ? updated : o
+        ),
+      }));
+      return { ok: true, data: updated };
+    },
+    [db.deliveryOrders, commitDb]
+  );
+
+  const settleExternalDriver = useCallback(
+    (input: {
+      externalDriverId: string;
+      orderIds: string[];
+      paymentMethod: PaymentMethod;
+      notes?: string;
+    }): ActionResult<DriverSettlement> => {
+      const drv = (db.externalDrivers ?? []).find(
+        (d) => d.id === input.externalDriverId
+      );
+      if (!drv) return { ok: false, error: "الموصل الخارجي غير موجود." };
+
+      const targetOrders = (db.deliveryOrders ?? []).filter(
+        (o) =>
+          o.deliveryType === "external" &&
+          o.externalDriverId === drv.id &&
+          input.orderIds.includes(o.id) &&
+          !o.settledAt
+      );
+      if (targetOrders.length === 0) {
+        return { ok: false, error: "لا توجد طلبات غير مسددة محددة لهذا الموصل." };
+      }
+
+      const totalAmount = Number(
+        targetOrders.reduce((acc, o) => acc + (o.externalDriverFee ?? 0), 0).toFixed(2)
+      );
+      const existingSetNums = (db.driverSettlements ?? []).map(
+        (s) => s.settlementNumber
+      );
+      let maxN = 1000;
+      for (const num of existingSetNums) {
+        const m = num.match(/(\d+)$/);
+        if (m && Number(m[1]) > maxN) maxN = Number(m[1]);
+      }
+
+      const nowIso = new Date().toISOString();
+      const settlement: DriverSettlement = {
+        id: makeId("set"),
+        settlementNumber: `SET-${maxN + 1}`,
+        externalDriverId: drv.id,
+        externalDriverName: drv.name,
+        orderIds: targetOrders.map((o) => o.id),
+        ordersCount: targetOrders.length,
+        totalAmount,
+        paymentMethod: input.paymentMethod,
+        notes:
+          input.notes?.trim() ||
+          `تسليم قيمة توصيل ${targetOrders.length} طلب للموصل ${drv.name}`,
+        paidAt: nowIso,
+        paidBy: activeStaff.fullName,
+      };
+
+      const orderIdSet = new Set(settlement.orderIds);
+      commitDb((prev) => ({
+        ...prev,
+        deliveryOrders: (prev.deliveryOrders ?? []).map((o) =>
+          orderIdSet.has(o.id)
+            ? { ...o, settledAt: nowIso, settlementId: settlement.id }
+            : o
+        ),
+        driverSettlements: [settlement, ...(prev.driverSettlements ?? [])],
+      }));
+
+      return { ok: true, data: settlement };
+    },
+    [db.externalDrivers, db.deliveryOrders, db.driverSettlements, activeStaff.fullName, commitDb]
   );
 
   // Periodic automatic server backup (only when authenticated as admin)
@@ -2452,6 +2827,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     updatePaymentGatewaySettings,
     updateThemeSettings,
     createDirectSale,
+    addExternalDriver,
+    toggleExternalDriver,
+    createDeliveryOrder,
+    updateDeliveryStatus,
+    settleExternalDriver,
     recordSubscriptionPayment,
     updateBusinessProfile,
     recordMealSelection,

@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   Download,
   BarChart3,
+  Truck,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
@@ -45,6 +46,7 @@ const NAV_GROUPS: { groupLabel: string; items: NavItem[] }[] = [
     items: [
       { href: "/admin", label: "المشتركين والاشتراكات", icon: Users, exact: true },
       { href: "/admin/pos", label: "البيع المباشر (الكاشير)", icon: ShoppingBag, permissionKey: "recordMeal" },
+      { href: "/admin/delivery", label: "التوصيل والمناديب", icon: Truck, permissionKey: "manageDelivery" },
       { href: "/admin/subscriptions/new", label: "إنشاء اشتراك جديد", icon: PlusCircle, permissionKey: "createSubscription" },
     ],
   },
