@@ -234,6 +234,20 @@ export async function POST(request: Request) {
         (q) => q.subscriptionId === friendActiveSub.id && q.mealId === mealId
       );
 
+      const deliveryRaw = body.delivery as
+        | { deliveryType?: string; deliveryAddress?: string; deliveryNotes?: string }
+        | undefined;
+      const hasDelivery =
+        deliveryRaw &&
+        (deliveryRaw.deliveryType === "internal" || deliveryRaw.deliveryType === "external");
+
+      if (hasDelivery && !sanitizeText(deliveryRaw.deliveryAddress, 200)) {
+        return NextResponse.json(
+          { ok: false, error: "يرجى إدخال عنوان التوصيل للهدية." },
+          { status: 400 }
+        );
+      }
+
       const nowIso = new Date().toISOString();
       const senderLog: MealSelection = {
         id: makeId("sel"),
@@ -243,7 +257,11 @@ export async function POST(request: Request) {
         actionType: "gift_out",
         selectedAt: nowIso,
         recordedBy: `إهداء لصديق (${friend.fullName})`,
-        notes: `تم إهداء وجبة ${meal?.name ?? ""} إلى ${friend.fullName}`,
+        notes: `تم إهداء وجبة ${meal?.name ?? ""} إلى ${friend.fullName}${
+          hasDelivery
+            ? ` — توصيل (${deliveryRaw.deliveryType === "internal" ? "سيارة المحل" : "توصيل خارجي"})`
+            : ""
+        }`,
       };
       const recipientLog: MealSelection = {
         id: makeId("sel"),
@@ -255,6 +273,48 @@ export async function POST(request: Request) {
         recordedBy: `هدية من (${customer.fullName})`,
         notes: `هدية وجبة ${meal?.name ?? ""} من ${customer.fullName}`,
       };
+
+      let giftDeliveryOrder: import("@/types/database").DeliveryOrder | undefined;
+      if (hasDelivery) {
+        const dType = deliveryRaw.deliveryType as "internal" | "external";
+        const internalDrv =
+          dType === "internal"
+            ? db.staff.find((s) => s.isActive && s.role === "driver")
+            : undefined;
+        const externalDrv =
+          dType === "external"
+            ? (db.externalDrivers ?? []).find((d) => d.isActive)
+            : undefined;
+        const existingNums = (db.deliveryOrders ?? []).map((o) => o.orderNumber);
+        let maxN = 1000;
+        for (const num of existingNums) {
+          const m = num.match(/(\d+)$/);
+          if (m && Number(m[1]) > maxN) maxN = Number(m[1]);
+        }
+        giftDeliveryOrder = {
+          id: makeId("dlv"),
+          orderNumber: `DLV-${maxN + 1}`,
+          sourceType: "subscription_meal",
+          sourceId: recipientLog.id,
+          customerId: friend.id,
+          customerName: friend.fullName,
+          customerPhone: friend.phone,
+          deliveryAddress: sanitizeText(deliveryRaw.deliveryAddress, 200),
+          itemsSummary: `هدية: ${meal?.name ?? "وجبة"} (من ${customer.fullName})`,
+          deliveryType: dType,
+          internalDriverId: internalDrv?.id,
+          internalDriverName: internalDrv?.fullName,
+          vehiclePlate: dType === "internal" ? "سيارة المطعم" : undefined,
+          externalDriverId: externalDrv?.id,
+          externalDriverName: externalDrv?.name,
+          externalDriverFee:
+            dType === "external" ? externalDrv?.defaultFeePerOrder ?? 15 : 0,
+          status: "pending",
+          deliveryNotes: sanitizeText(deliveryRaw.deliveryNotes, 200) || undefined,
+          createdBy: customer.fullName,
+          createdAt: nowIso,
+        };
+      }
 
       const saved = await saveAuthoritativeDb({
         ...db,
@@ -282,6 +342,9 @@ export async function POST(request: Request) {
           s.id === friendActiveSub.id ? { ...s, totalMeals: s.totalMeals + 1 } : s
         ),
         selections: [senderLog, recipientLog, ...db.selections],
+        deliveryOrders: giftDeliveryOrder
+          ? [giftDeliveryOrder, ...(db.deliveryOrders ?? [])]
+          : db.deliveryOrders ?? [],
       });
 
       return NextResponse.json({

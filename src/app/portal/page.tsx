@@ -118,6 +118,10 @@ export default function CustomerPortalPage() {
   const [viewVoucher, setViewVoucher] = useState<ReceiptVoucher | null>(null);
   const [giftMealId, setGiftMealId] = useState("");
   const [friendIdentifier, setFriendIdentifier] = useState("");
+  const [giftDeliveryMode, setGiftDeliveryMode] = useState<"local" | "delivery">("local");
+  const [giftDeliveryType, setGiftDeliveryType] = useState<"internal" | "external">("internal");
+  const [giftDeliveryAddress, setGiftDeliveryAddress] = useState("");
+  const [giftDeliveryNotes, setGiftDeliveryNotes] = useState("");
 
   // Complaints & Satisfaction state
   const [cmpType, setCmpType] = useState<ComplaintType>("complaint");
@@ -1162,14 +1166,28 @@ export default function CustomerPortalPage() {
                       senderSubscriptionId: activeSub.id,
                       mealId: chosenMealId,
                       friendIdentifier,
+                      delivery:
+                        giftDeliveryMode === "delivery"
+                          ? {
+                              deliveryType: giftDeliveryType,
+                              deliveryAddress: giftDeliveryAddress,
+                              deliveryNotes: giftDeliveryNotes,
+                            }
+                          : undefined,
                     });
                     if (!res.ok) {
                       setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال الإهداء." });
                     } else {
                       setFriendIdentifier("");
+                      setGiftDeliveryMode("local");
+                      setGiftDeliveryAddress("");
+                      setGiftDeliveryNotes("");
                       setPortalAlert({
                         type: "ok",
-                        text: "تم إهداء الوجبة لصديقك المشترك وإضافتها لاشتراكه بنجاح!",
+                        text:
+                          giftDeliveryMode === "delivery"
+                            ? "تم إهداء الوجبة وإرسال طلب التوصيل إلى لوحة الموصل بنجاح!"
+                            : "تم إهداء الوجبة لصديقك المشترك وإضافتها لاشتراكه بنجاح!",
                       });
                     }
                   }}
@@ -1207,6 +1225,77 @@ export default function CustomerPortalPage() {
                     placeholder="رقم جوال الصديق أو رقم هويته..."
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   />
+
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setGiftDeliveryMode("local")}
+                        className={`py-2 rounded-xl font-bold border ${
+                          giftDeliveryMode === "local"
+                            ? "bg-teal-600 text-white border-teal-600"
+                            : "bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        محلي (استلام من المطعم)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGiftDeliveryMode("delivery")}
+                        className={`py-2 rounded-xl font-bold border ${
+                          giftDeliveryMode === "delivery"
+                            ? "bg-teal-600 text-white border-teal-600"
+                            : "bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        توصيل
+                      </button>
+                    </div>
+
+                    {giftDeliveryMode === "delivery" && (
+                      <div className="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setGiftDeliveryType("internal")}
+                            className={`py-1.5 rounded-lg font-bold border ${
+                              giftDeliveryType === "internal"
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-white text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            توصيل سيارة المحل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGiftDeliveryType("external")}
+                            className={`py-1.5 rounded-lg font-bold border ${
+                              giftDeliveryType === "external"
+                                ? "bg-amber-600 text-white border-amber-600"
+                                : "bg-white text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            توصيل خارجي
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          value={giftDeliveryAddress}
+                          onChange={(e) => setGiftDeliveryAddress(e.target.value)}
+                          placeholder="عنوان توصيل الهدية للصديق *..."
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                        />
+                        <input
+                          type="text"
+                          value={giftDeliveryNotes}
+                          onChange={(e) => setGiftDeliveryNotes(e.target.value)}
+                          placeholder="ملاحظات التوصيل (اختياري)..."
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                        />
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     className="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"

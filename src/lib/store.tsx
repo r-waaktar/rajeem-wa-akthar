@@ -360,7 +360,21 @@ interface StoreContextValue {
     payment: { amount: number; paymentMethod: PaymentMethod; notes?: string }
   ) => ActionResult<ReceiptVoucher>;
   updateBusinessProfile: (profile: BusinessProfile) => ActionResult;
-  recordMealSelection: (subscriptionId: string, mealId: string, quantity?: number, recordedBy?: string) => ActionResult;
+  recordMealSelection: (
+    subscriptionId: string,
+    mealId: string,
+    quantity?: number,
+    recordedBy?: string,
+    delivery?: {
+      deliveryType: DeliveryType;
+      deliveryAddress: string;
+      internalDriverId?: string;
+      vehiclePlate?: string;
+      externalDriverId?: string;
+      externalDriverFee?: number;
+      deliveryNotes?: string;
+    }
+  ) => ActionResult<{ deliveryOrder?: DeliveryOrder }>;
   refundMealSelection: (subscriptionId: string, mealId: string) => ActionResult;
   swapMealSelection: (subscriptionId: string, fromMealId: string, toMealId: string) => ActionResult;
   giftMealToFriend: (input: {
@@ -368,6 +382,11 @@ interface StoreContextValue {
     senderSubscriptionId: string;
     mealId: string;
     friendIdentifier: string;
+    delivery?: {
+      deliveryType: DeliveryType;
+      deliveryAddress: string;
+      deliveryNotes?: string;
+    };
   }) => Promise<ActionResult>;
   requestMealSelection: (subscriptionId: string, customerId: string, mealId: string, quantity?: number) => Promise<ActionResult<MealRequest>>;
   approveMealRequest: (requestId: string) => ActionResult;
@@ -1826,6 +1845,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       senderSubscriptionId: string;
       mealId: string;
       friendIdentifier: string;
+      delivery?: {
+        deliveryType: DeliveryType;
+        deliveryAddress: string;
+        deliveryNotes?: string;
+      };
     }): Promise<ActionResult> => {
       try {
         const res = await fetch("/api/portal/actions", {
@@ -1836,6 +1860,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             senderSubscriptionId: input.senderSubscriptionId,
             mealId: input.mealId,
             friendIdentifier: input.friendIdentifier,
+            delivery: input.delivery,
           }),
         });
         const result = (await res.json()) as {
@@ -1856,10 +1881,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const recordMealSelection = useCallback(
-    (subscriptionId: string, mealId: string, quantity = 1, recordedBy?: string): ActionResult => {
+    (
+      subscriptionId: string,
+      mealId: string,
+      quantity = 1,
+      recordedBy?: string,
+      delivery?: {
+        deliveryType: DeliveryType;
+        deliveryAddress: string;
+        internalDriverId?: string;
+        vehiclePlate?: string;
+        externalDriverId?: string;
+        externalDriverFee?: number;
+        deliveryNotes?: string;
+      }
+    ): ActionResult<{ deliveryOrder?: DeliveryOrder }> => {
       const sub = db.subscriptions.find((s) => s.id === subscriptionId);
       if (!sub || sub.status !== "active") {
         return { ok: false, error: "الاشتراك غير نشط حالياً." };
+      }
+
+      if (delivery) {
+        if (!delivery.deliveryAddress.trim()) {
+          return { ok: false, error: "يرجى إدخال عنوان التوصيل." };
+        }
+        if (delivery.deliveryType === "internal" && !delivery.internalDriverId) {
+          return { ok: false, error: "يرجى اختيار الموظف الموصل (سيارة المحل)." };
+        }
+        if (delivery.deliveryType === "external" && !delivery.externalDriverId) {
+          return { ok: false, error: "يرجى اختيار الموصل الخارجي." };
+        }
       }
 
       const quota = db.quotas.find((q) => q.subscriptionId === subscriptionId && q.mealId === mealId);
@@ -1877,15 +1928,71 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const nowIso = new Date().toISOString();
       const selection: MealSelection = {
         id: makeId("sel"),
         subscriptionId,
         mealId,
         quantity,
         actionType: "issue",
-        selectedAt: new Date().toISOString(),
+        selectedAt: nowIso,
         recordedBy: recordedBy ?? activeStaff.fullName,
+        notes: delivery
+          ? `توصيل (${delivery.deliveryType === "internal" ? "سيارة المحل" : "توصيل خارجي"})`
+          : undefined,
       };
+
+      let createdDelivery: DeliveryOrder | undefined;
+      if (delivery) {
+        const cust = db.customers.find((c) => c.id === sub.customerId);
+        const internalDrv =
+          delivery.deliveryType === "internal"
+            ? db.staff.find((s) => s.id === delivery.internalDriverId)
+            : undefined;
+        const externalDrv =
+          delivery.deliveryType === "external"
+            ? (db.externalDrivers ?? []).find((d) => d.id === delivery.externalDriverId)
+            : undefined;
+        const existingNums = (db.deliveryOrders ?? []).map((o) => o.orderNumber);
+        let maxN = 1000;
+        for (const num of existingNums) {
+          const m = num.match(/(\d+)$/);
+          if (m && Number(m[1]) > maxN) maxN = Number(m[1]);
+        }
+        createdDelivery = {
+          id: makeId("dlv"),
+          orderNumber: `DLV-${maxN + 1}`,
+          sourceType: "subscription_meal",
+          sourceId: selection.id,
+          customerId: cust?.id,
+          customerName: cust?.fullName ?? "مشترك",
+          customerPhone: cust?.phone ?? "غير محدد",
+          deliveryAddress: delivery.deliveryAddress.trim(),
+          itemsSummary: `${mealName} ×${quantity}`,
+          deliveryType: delivery.deliveryType,
+          internalDriverId: internalDrv?.id,
+          internalDriverName: internalDrv?.fullName,
+          vehiclePlate:
+            delivery.deliveryType === "internal"
+              ? delivery.vehiclePlate?.trim() || "سيارة المطعم"
+              : undefined,
+          externalDriverId: externalDrv?.id,
+          externalDriverName: externalDrv?.name,
+          externalDriverFee:
+            delivery.deliveryType === "external"
+              ? Math.max(
+                  0,
+                  Number(
+                    delivery.externalDriverFee ?? externalDrv?.defaultFeePerOrder ?? 15
+                  )
+                )
+              : 0,
+          status: "pending",
+          deliveryNotes: delivery.deliveryNotes?.trim() || undefined,
+          createdBy: activeStaff.fullName,
+          createdAt: nowIso,
+        };
+      }
 
       commitDb((prev) => ({
         ...prev,
@@ -1893,11 +2000,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           q.id === quota.id ? { ...q, usedCount: q.usedCount + quantity } : q
         ),
         selections: [selection, ...prev.selections],
+        deliveryOrders: createdDelivery
+          ? [createdDelivery, ...(prev.deliveryOrders ?? [])]
+          : prev.deliveryOrders ?? [],
       }));
 
-      return { ok: true };
+      return { ok: true, data: { deliveryOrder: createdDelivery } };
     },
-    [db.subscriptions, db.quotas, db.meals, activeStaff.fullName, commitDb]
+    [
+      db.subscriptions,
+      db.quotas,
+      db.meals,
+      db.customers,
+      db.staff,
+      db.externalDrivers,
+      db.deliveryOrders,
+      activeStaff.fullName,
+      commitDb,
+    ]
   );
 
   // --- Meal Requests (Customer requests -> Staff approves before deducting) ---

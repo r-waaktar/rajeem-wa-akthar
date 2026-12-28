@@ -28,7 +28,7 @@ import { AccessibleModal } from "@/components/AccessibleModal";
 import { ImageUploadField } from "@/components/ImageUploadField";
 import { ReceiptVoucherModal, TaxInvoiceModal } from "@/components/TaxInvoiceModal";
 import { useStore } from "@/lib/store";
-import { ReceiptVoucher, TaxInvoice } from "@/types/database";
+import { DeliveryType, ReceiptVoucher, TaxInvoice } from "@/types/database";
 
 export default function CustomerDetailPage() {
   return (
@@ -63,6 +63,23 @@ function CustomerDetailContent() {
 
   const [alert, setAlert] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [confirmMealId, setConfirmMealId] = useState<string | null>(null);
+  const [mealDeliveryMode, setMealDeliveryMode] = useState<"local" | "delivery">("local");
+  const [mealDeliveryType, setMealDeliveryType] = useState<DeliveryType>("internal");
+  const [mealDeliveryAddress, setMealDeliveryAddress] = useState("");
+  const [mealInternalDriverId, setMealInternalDriverId] = useState("");
+  const [mealVehiclePlate, setMealVehiclePlate] = useState("سيارة المطعم");
+  const [mealExternalDriverId, setMealExternalDriverId] = useState("");
+  const [mealExternalDriverFee, setMealExternalDriverFee] = useState<number>(15);
+  const [mealDeliveryNotes, setMealDeliveryNotes] = useState("");
+
+  const internalDrivers = useMemo(
+    () => db.staff.filter((s) => s.isActive && s.role === "driver"),
+    [db.staff]
+  );
+  const activeExternalDrivers = useMemo(
+    () => (db.externalDrivers ?? []).filter((d) => d.isActive),
+    [db.externalDrivers]
+  );
   const [confirmRefundMealId, setConfirmRefundMealId] = useState<string | null>(null);
   const [credModalOpen, setCredModalOpen] = useState(false);
   const [credForm, setCredForm] = useState({ username: "", email: "", password: "" });
@@ -158,14 +175,43 @@ function CustomerDetailContent() {
 
   const handleRecordMeal = (mealId: string) => {
     if (!activeSub) return;
-    const res = recordMealSelection(activeSub.id, mealId, 1);
-    setConfirmMealId(null);
+    const deliveryPayload =
+      mealDeliveryMode === "delivery"
+        ? {
+            deliveryType: mealDeliveryType,
+            deliveryAddress: mealDeliveryAddress,
+            internalDriverId:
+              mealDeliveryType === "internal"
+                ? mealInternalDriverId || internalDrivers[0]?.id
+                : undefined,
+            vehiclePlate:
+              mealDeliveryType === "internal" ? mealVehiclePlate : undefined,
+            externalDriverId:
+              mealDeliveryType === "external"
+                ? mealExternalDriverId || activeExternalDrivers[0]?.id
+                : undefined,
+            externalDriverFee:
+              mealDeliveryType === "external" ? mealExternalDriverFee : 0,
+            deliveryNotes: mealDeliveryNotes,
+          }
+        : undefined;
+
+    const res = recordMealSelection(activeSub.id, mealId, 1, undefined, deliveryPayload);
     if (!res.ok) {
       setAlert({ type: "err", text: res.error ?? "تعذر تسجيل الوجبة." });
-    } else {
-      const mealName = db.meals.find((m) => m.id === mealId)?.name ?? "الوجبة";
-      setAlert({ type: "ok", text: `تمت الموافقة على صرف وجبة "${mealName}" وخصمها من رصيد العميل.` });
+      return;
     }
+    setConfirmMealId(null);
+    setMealDeliveryMode("local");
+    setMealDeliveryAddress("");
+    setMealDeliveryNotes("");
+    const mealName = db.meals.find((m) => m.id === mealId)?.name ?? "الوجبة";
+    setAlert({
+      type: "ok",
+      text: res.data?.deliveryOrder
+        ? `تم صرف وجبة "${mealName}" وإرسال طلب التوصيل #${res.data.deliveryOrder.orderNumber} إلى لوحة الموصل.`
+        : `تمت الموافقة على صرف وجبة "${mealName}" وخصمها من رصيد العميل.`,
+    });
   };
 
   const whatsappPhone = customer.phone.replace(/^0/, "966").replace(/[^\d]/g, "");
@@ -378,6 +424,173 @@ function CustomerDetailContent() {
                   ملف حساسية العميل!
                 </div>
               )}
+
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
+                <label className="block font-bold text-slate-700">نوع الاستلام:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMealDeliveryMode("local")}
+                    className={`py-2 rounded-xl font-bold border ${
+                      mealDeliveryMode === "local"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-slate-50 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    محلي (استلام من المطعم)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMealDeliveryMode("delivery")}
+                    className={`py-2 rounded-xl font-bold border ${
+                      mealDeliveryMode === "delivery"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-slate-50 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    توصيل
+                  </button>
+                </div>
+
+                {mealDeliveryMode === "delivery" && (
+                  <div className="space-y-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMealDeliveryType("internal")}
+                        className={`py-2 rounded-lg font-bold border ${
+                          mealDeliveryType === "internal"
+                            ? "bg-teal-600 text-white border-teal-600"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        توصيل سيارة المحل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMealDeliveryType("external")}
+                        className={`py-2 rounded-lg font-bold border ${
+                          mealDeliveryType === "external"
+                            ? "bg-amber-600 text-white border-amber-600"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        توصيل خارجي
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">
+                        عنوان التوصيل *
+                      </label>
+                      <input
+                        type="text"
+                        value={mealDeliveryAddress}
+                        onChange={(e) => setMealDeliveryAddress(e.target.value)}
+                        placeholder="الحي، الشارع، رقم المبنى..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                      />
+                    </div>
+
+                    {mealDeliveryType === "internal" ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">
+                            الموظف الموصل *
+                          </label>
+                          <select
+                            value={mealInternalDriverId || internalDrivers[0]?.id || ""}
+                            onChange={(e) => setMealInternalDriverId(e.target.value)}
+                            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                          >
+                            {internalDrivers.length === 0 ? (
+                              <option value="">لا يوجد موصل داخلي مفعل</option>
+                            ) : (
+                              internalDrivers.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.fullName}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">
+                            السيارة / اللوحة
+                          </label>
+                          <input
+                            type="text"
+                            value={mealVehiclePlate}
+                            onChange={(e) => setMealVehiclePlate(e.target.value)}
+                            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">
+                            الموصل الخارجي *
+                          </label>
+                          <select
+                            value={
+                              mealExternalDriverId || activeExternalDrivers[0]?.id || ""
+                            }
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              setMealExternalDriverId(id);
+                              const found = activeExternalDrivers.find(
+                                (d) => d.id === id
+                              );
+                              if (found)
+                                setMealExternalDriverFee(found.defaultFeePerOrder);
+                            }}
+                            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                          >
+                            {activeExternalDrivers.length === 0 ? (
+                              <option value="">لا يوجد موصل خارجي مفعل</option>
+                            ) : (
+                              activeExternalDrivers.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.name} ({d.defaultFeePerOrder} ر.س)
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">
+                            أجرة الموصل (ر.س)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            value={mealExternalDriverFee}
+                            onChange={(e) =>
+                              setMealExternalDriverFee(Number(e.target.value))
+                            }
+                            className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">
+                        ملاحظات التوصيل (اختياري)
+                      </label>
+                      <input
+                        type="text"
+                        value={mealDeliveryNotes}
+                        onChange={(e) => setMealDeliveryNotes(e.target.value)}
+                        placeholder="ملاحظات للموصل..."
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
               <div className="flex gap-2 justify-end pt-1">
                 <button
                   type="button"
