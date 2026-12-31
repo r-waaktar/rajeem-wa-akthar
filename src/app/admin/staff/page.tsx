@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Shield, UserPlus, AlertTriangle, CheckCircle2, KeyRound, History } from "lucide-react";
+import { Shield, UserPlus, AlertTriangle, CheckCircle2, KeyRound, History, Edit3, Trash2 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { AccessibleModal } from "@/components/AccessibleModal";
 import { useStore } from "@/lib/store";
@@ -13,6 +13,8 @@ export default function StaffPermissionsPage() {
     activeStaff,
     permissions,
     addStaffUser,
+    updateStaffUser,
+    deleteStaffUser,
     updateStaffRole,
     updateStaffPin,
     toggleStaffActive,
@@ -28,6 +30,16 @@ export default function StaffPermissionsPage() {
   const [newPinInput, setNewPinInput] = useState("");
   const [showPinText, setShowPinText] = useState(true);
   const [pinSaving, setPinSaving] = useState(false);
+  const [editStaffTarget, setEditStaffTarget] = useState<{
+    id: string;
+    fullName: string;
+    email: string;
+    role: StaffRole;
+  } | null>(null);
+  const [deleteStaffTarget, setDeleteStaffTarget] = useState<{
+    id: string;
+    fullName: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
@@ -220,6 +232,38 @@ export default function StaffPermissionsPage() {
                     >
                       {staff.isActive ? "نشط" : "معطل"}
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditStaffTarget({
+                          id: staff.id,
+                          fullName: staff.fullName,
+                          email: staff.email,
+                          role: staff.role,
+                        })
+                      }
+                      title="تعديل بيانات المستخدم"
+                      aria-label={`تعديل ${staff.fullName}`}
+                      className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-700 hover:text-emerald-700 transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteStaffTarget({
+                          id: staff.id,
+                          fullName: staff.fullName,
+                        })
+                      }
+                      title="حذف المستخدم"
+                      aria-label={`حذف ${staff.fullName}`}
+                      className="p-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -358,6 +402,123 @@ export default function StaffPermissionsPage() {
             </button>
           </div>
         </form>
+      </AccessibleModal>
+
+      <AccessibleModal
+        open={Boolean(editStaffTarget)}
+        onClose={() => setEditStaffTarget(null)}
+        title="تعديل بيانات المستخدم"
+      >
+        {editStaffTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const res = updateStaffUser(editStaffTarget.id, {
+                fullName: editStaffTarget.fullName,
+                email: editStaffTarget.email,
+                role: editStaffTarget.role,
+              });
+              if (!res.ok) {
+                setFeedback({ type: "err", text: res.error ?? "تعذر التحديث." });
+                return;
+              }
+              setEditStaffTarget(null);
+              setFeedback({ type: "ok", text: "تم تحديث بيانات المستخدم بنجاح." });
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">اسم الموظف *</label>
+              <input
+                type="text"
+                required
+                value={editStaffTarget.fullName}
+                onChange={(e) =>
+                  setEditStaffTarget((f) => (f ? { ...f, fullName: e.target.value } : null))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">البريد الإلكتروني</label>
+              <input
+                type="email"
+                value={editStaffTarget.email}
+                onChange={(e) =>
+                  setEditStaffTarget((f) => (f ? { ...f, email: e.target.value } : null))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">الدور الوظيفي</label>
+              <select
+                value={editStaffTarget.role}
+                onChange={(e) =>
+                  setEditStaffTarget((f) =>
+                    f ? { ...f, role: e.target.value as StaffRole } : null
+                  )
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold"
+              >
+                <option value="admin">{ROLE_LABELS.admin}</option>
+                <option value="cashier">{ROLE_LABELS.cashier}</option>
+                <option value="kitchen">{ROLE_LABELS.kitchen}</option>
+                <option value="driver">{ROLE_LABELS.driver}</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditStaffTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+              >
+                حفظ التعديلات
+              </button>
+            </div>
+          </form>
+        )}
+      </AccessibleModal>
+
+      <AccessibleModal
+        open={Boolean(deleteStaffTarget)}
+        onClose={() => setDeleteStaffTarget(null)}
+        title="تأكيد حذف المستخدم"
+      >
+        {deleteStaffTarget && (
+          <div className="space-y-4 text-sm">
+            <p className="text-slate-700">
+              هل أنت متأكد من حذف حساب الموظف <strong>«{deleteStaffTarget.fullName}»</strong>؟
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStaffTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = deleteStaffUser(deleteStaffTarget.id);
+                  setDeleteStaffTarget(null);
+                  if (!res.ok) setFeedback({ type: "err", text: res.error ?? "تعذر الحذف." });
+                  else setFeedback({ type: "ok", text: `تم حذف المستخدم "${deleteStaffTarget.fullName}".` });
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
+          </div>
+        )}
       </AccessibleModal>
     </AdminShell>
   );

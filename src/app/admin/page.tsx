@@ -15,17 +15,41 @@ import {
   Utensils,
   MessageCircle,
   AlertTriangle,
+  Edit3,
+  Trash2,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { AccessibleModal } from "@/components/AccessibleModal";
 import { useStore } from "@/lib/store";
 import { maskNationalId, maskPhone } from "@/lib/validation";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const { db, hydrated, activeStaff, permissions } = useStore();
+  const {
+    db,
+    hydrated,
+    activeStaff,
+    permissions,
+    updateCustomerDetails,
+    deleteCustomer,
+  } = useStore();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expiring" | "expired">("all");
   const [todayIso, setTodayIso] = useState("2026-12-09");
+  const [editCustTarget, setEditCustTarget] = useState<{
+    id: string;
+    fullName: string;
+    nationalId: string;
+    phone: string;
+    notes: string;
+  } | null>(null);
+  const [deleteCustTarget, setDeleteCustTarget] = useState<{
+    id: string;
+    fullName: string;
+  } | null>(null);
+  const [custFeedback, setCustFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
 
   useEffect(() => {
     if (hydrated && activeStaff.role === "driver") {
@@ -309,6 +333,45 @@ export default function AdminDashboardPage() {
                       {activeSub ? "تجديد / تمديد" : "تجديد الاشتراك"}
                     </button>
                   )}
+                  {permissions.editCustomerAndSub && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setEditCustTarget({
+                            id: customer.id,
+                            fullName: customer.fullName,
+                            nationalId: customer.nationalId,
+                            phone: customer.phone,
+                            notes: customer.notes ?? "",
+                          });
+                        }}
+                        title="تعديل بيانات المشترك"
+                        aria-label={`تعديل ${customer.fullName}`}
+                        className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-700 hover:text-emerald-700 transition-colors cursor-pointer"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDeleteCustTarget({
+                            id: customer.id,
+                            fullName: customer.fullName,
+                          });
+                        }}
+                        title="حذف المشترك"
+                        aria-label={`حذف ${customer.fullName}`}
+                        className="p-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                   <div className="text-right">
                     <div className="text-xs text-slate-500">الوجبات المتبقية</div>
                     <div className="text-xl font-extrabold text-emerald-700">
@@ -325,6 +388,145 @@ export default function AdminDashboardPage() {
           )}
         </div>
       )}
+
+      {custFeedback && (
+        <div
+          className={`mt-4 px-4 py-3 rounded-xl border text-xs font-bold ${
+            custFeedback.type === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          {custFeedback.text}
+        </div>
+      )}
+
+      <AccessibleModal
+        open={Boolean(editCustTarget)}
+        onClose={() => setEditCustTarget(null)}
+        title="تعديل بيانات المشترك"
+      >
+        {editCustTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const res = updateCustomerDetails(editCustTarget.id, {
+                fullName: editCustTarget.fullName,
+                nationalId: editCustTarget.nationalId,
+                phone: editCustTarget.phone,
+                notes: editCustTarget.notes,
+              });
+              if (!res.ok) {
+                setCustFeedback({ type: "err", text: res.error ?? "تعذر التحديث." });
+                return;
+              }
+              setEditCustTarget(null);
+              setCustFeedback({ type: "ok", text: "تم تحديث بيانات المشترك بنجاح." });
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">الاسم الكامل *</label>
+              <input
+                type="text"
+                required
+                value={editCustTarget.fullName}
+                onChange={(e) =>
+                  setEditCustTarget((f) => (f ? { ...f, fullName: e.target.value } : null))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">رقم الهوية</label>
+                <input
+                  type="text"
+                  value={editCustTarget.nationalId}
+                  onChange={(e) =>
+                    setEditCustTarget((f) => (f ? { ...f, nationalId: e.target.value } : null))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">رقم الجوال *</label>
+                <input
+                  type="text"
+                  required
+                  value={editCustTarget.phone}
+                  onChange={(e) =>
+                    setEditCustTarget((f) => (f ? { ...f, phone: e.target.value } : null))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">ملاحظات</label>
+              <input
+                type="text"
+                value={editCustTarget.notes}
+                onChange={(e) =>
+                  setEditCustTarget((f) => (f ? { ...f, notes: e.target.value } : null))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditCustTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+              >
+                حفظ التعديلات
+              </button>
+            </div>
+          </form>
+        )}
+      </AccessibleModal>
+
+      <AccessibleModal
+        open={Boolean(deleteCustTarget)}
+        onClose={() => setDeleteCustTarget(null)}
+        title="تأكيد حذف المشترك"
+      >
+        {deleteCustTarget && (
+          <div className="space-y-4 text-sm">
+            <p className="text-slate-700">
+              هل أنت متأكد من حذف المشترك <strong>«{deleteCustTarget.fullName}»</strong>؟ سيتم
+              حذف ملفه واشتراكاته المرتبطة نهائياً.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteCustTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = deleteCustomer(deleteCustTarget.id);
+                  setDeleteCustTarget(null);
+                  if (!res.ok) setCustFeedback({ type: "err", text: res.error ?? "تعذر الحذف." });
+                  else setCustFeedback({ type: "ok", text: `تم حذف المشترك "${deleteCustTarget.fullName}".` });
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
+          </div>
+        )}
+      </AccessibleModal>
     </AdminShell>
   );
 }

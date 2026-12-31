@@ -2,7 +2,7 @@
 
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
@@ -22,6 +22,7 @@ import {
   ArrowLeftRight,
   Edit3,
   KeyRound,
+  Trash2,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { AccessibleModal } from "@/components/AccessibleModal";
@@ -48,6 +49,7 @@ export default function CustomerDetailPage() {
 
 function CustomerDetailContent() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const customerId = params?.id;
   const {
     db,
@@ -57,6 +59,7 @@ function CustomerDetailContent() {
     swapMealSelection,
     updateCustomerImage,
     updateCustomerDetails,
+    deleteCustomer,
     updateSubscriptionDetails,
     setCustomerCredentials,
   } = useStore();
@@ -89,6 +92,7 @@ function CustomerDetailContent() {
   const [swapToMealId, setSwapToMealId] = useState<string>("");
 
   const [editingCustomer, setEditingCustomer] = useState(false);
+  const [confirmDeleteCustomer, setConfirmDeleteCustomer] = useState(false);
   const [custForm, setCustForm] = useState({ fullName: "", nationalId: "", phone: "", notes: "" });
 
   const [editingSub, setEditingSub] = useState(false);
@@ -288,22 +292,32 @@ function CustomerDetailContent() {
             onChange={(val) => updateCustomerImage(customer.id, val)}
           />
           {permissions.editCustomerAndSub && (
-            <button
-              type="button"
-              onClick={() => {
-                setCustForm({
-                  fullName: customer.fullName,
-                  nationalId: customer.nationalId,
-                  phone: customer.phone,
-                  notes: customer.notes ?? "",
-                });
-                setEditingCustomer((v) => !v);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold"
-            >
-              <Edit3 className="w-4 h-4 text-emerald-600" />
-              تعديل بيانات العميل
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustForm({
+                    fullName: customer.fullName,
+                    nationalId: customer.nationalId,
+                    phone: customer.phone,
+                    notes: customer.notes ?? "",
+                  });
+                  setEditingCustomer((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold"
+              >
+                <Edit3 className="w-4 h-4 text-emerald-600" />
+                تعديل بيانات العميل
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteCustomer(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-bold transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                حذف المشترك
+              </button>
+            </>
           )}
           {(permissions.editCustomerAndSub || permissions.createSubscription) && (
             <button
@@ -610,6 +624,43 @@ function CustomerDetailContent() {
             </div>
           );
         })()}
+      </AccessibleModal>
+
+      <AccessibleModal
+        open={confirmDeleteCustomer}
+        onClose={() => setConfirmDeleteCustomer(false)}
+        title="تأكيد حذف المشترك"
+      >
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-700">
+            هل أنت متأكد من حذف المشترك <strong>«{customer.fullName}»</strong>؟ سيتم حذف ملفه
+            واشتراكاته المرتبطة نهائياً.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteCustomer(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const res = deleteCustomer(customer.id);
+                setConfirmDeleteCustomer(false);
+                if (!res.ok) {
+                  setAlert({ type: "err", text: res.error ?? "تعذر الحذف." });
+                } else {
+                  router.push("/admin");
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+            >
+              تأكيد الحذف
+            </button>
+          </div>
+        </div>
       </AccessibleModal>
 
       <AccessibleModal

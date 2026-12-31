@@ -228,6 +228,7 @@ interface StoreContextValue {
     customerId: string,
     updates: { fullName: string; nationalId: string; phone: string; notes?: string }
   ) => ActionResult;
+  deleteCustomer: (customerId: string) => ActionResult;
   updateSubscriptionDetails: (
     subscriptionId: string,
     updates: {
@@ -396,6 +397,8 @@ interface StoreContextValue {
 
   // Staff & Settings
   addStaffUser: (input: { fullName: string; email: string; role: StaffRole; pinCode: string }) => ActionResult<StaffUser>;
+  updateStaffUser: (id: string, updates: { fullName: string; email: string; role: StaffRole }) => ActionResult;
+  deleteStaffUser: (id: string) => ActionResult;
   updateStaffRole: (id: string, role: StaffRole) => ActionResult;
   updateStaffPin: (id: string, pinCode: string) => Promise<ActionResult>;
   toggleStaffActive: (id: string) => ActionResult;
@@ -1652,6 +1655,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [commitDb]
   );
 
+  const deleteCustomer = useCallback(
+    (customerId: string): ActionResult => {
+      if (activeStaff.role !== "admin") {
+        return { ok: false, error: "حذف المشتركين متاح لمدير النظام فقط." };
+      }
+      commitDb((prev) => {
+        const subIds = new Set(
+          prev.subscriptions
+            .filter((s) => s.customerId === customerId)
+            .map((s) => s.id)
+        );
+        return {
+          ...prev,
+          customers: prev.customers.filter((c) => c.id !== customerId),
+          subscriptions: prev.subscriptions.filter((s) => s.customerId !== customerId),
+          quotas: prev.quotas.filter((q) => !subIds.has(q.subscriptionId)),
+          selections: prev.selections.filter((sel) => !subIds.has(sel.subscriptionId)),
+          mealRequests: prev.mealRequests.filter((mr) => mr.customerId !== customerId),
+          renewalRequests: prev.renewalRequests.filter((rr) => rr.customerId !== customerId),
+          complaints: prev.complaints.filter((cp) => cp.customerId !== customerId),
+        };
+      });
+      return { ok: true };
+    },
+    [activeStaff.role, commitDb]
+  );
+
   const updateSubscriptionDetails = useCallback(
     (
       subscriptionId: string,
@@ -2204,6 +2234,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     },
     [commitDb]
+  );
+
+  const updateStaffUser = useCallback(
+    (
+      id: string,
+      updates: { fullName: string; email: string; role: StaffRole }
+    ): ActionResult => {
+      if (!updates.fullName.trim()) {
+        return { ok: false, error: "يرجى إدخال اسم الموظف." };
+      }
+      commitDb((prev) => ({
+        ...prev,
+        staff: prev.staff.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                fullName: updates.fullName.trim(),
+                email: updates.email.trim() || s.email,
+                role: updates.role,
+              }
+            : s
+        ),
+      }));
+      return { ok: true };
+    },
+    [commitDb]
+  );
+
+  const deleteStaffUser = useCallback(
+    (id: string): ActionResult => {
+      if (id === activeStaff.id) {
+        return { ok: false, error: "لا يمكنك حذف حسابك النشط حالياً." };
+      }
+      const target = db.staff.find((s) => s.id === id);
+      if (target?.role === "admin") {
+        const otherActiveAdmins = db.staff.filter(
+          (s) => s.id !== id && s.role === "admin" && s.isActive
+        );
+        if (otherActiveAdmins.length === 0) {
+          return { ok: false, error: "لا يمكن حذف آخر مدير نظام نشط." };
+        }
+      }
+      commitDb((prev) => ({
+        ...prev,
+        staff: prev.staff.filter((s) => s.id !== id),
+      }));
+      return { ok: true };
+    },
+    [activeStaff.id, db.staff, commitDb]
   );
 
   const toggleStaffActive = useCallback(
@@ -3042,6 +3121,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     deleteMeal,
     updateCustomerImage,
     updateCustomerDetails,
+    deleteCustomer,
     updateSubscriptionDetails,
     addPromotion,
     togglePromotionActive,
@@ -3078,6 +3158,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     approveMealRequest,
     rejectMealRequest,
     addStaffUser,
+    updateStaffUser,
+    deleteStaffUser,
     updateStaffRole,
     updateStaffPin,
     toggleStaffActive,
