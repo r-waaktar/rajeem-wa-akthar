@@ -1071,17 +1071,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteMeal = useCallback(
     (id: string): ActionResult => {
-      const usedInQuota = db.quotas.some((q) => q.mealId === id);
-      if (usedInQuota) {
-        return { ok: false, error: "هذه الوجبة مرتبطة باشتراكات حالية أو سابقة؛ يمكنك إخفاؤها (تعطيلها) بدلاً من حذفها." };
-      }
       commitDb((prev) => ({
         ...prev,
         meals: prev.meals.filter((m) => m.id !== id),
+        packages: prev.packages.map((p) => ({
+          ...p,
+          defaultQuotas: p.defaultQuotas.filter((pm) => pm.mealId !== id),
+        })),
       }));
       return { ok: true };
     },
-    [db.quotas, commitDb]
+    [commitDb]
   );
 
   // --- Subscriptions & Quotas ---

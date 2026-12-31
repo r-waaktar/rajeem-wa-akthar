@@ -12,6 +12,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { AccessibleModal } from "@/components/AccessibleModal";
 import { ImageUploadField } from "@/components/ImageUploadField";
 import { useStore } from "@/lib/store";
 import { COMMON_ALLERGENS } from "@/lib/validation";
@@ -31,6 +32,10 @@ export default function CatalogManagementPage() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState("");
+  const [confirmDeleteMeal, setConfirmDeleteMeal] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
     db.categories[0]?.id ?? ""
@@ -634,15 +639,14 @@ export default function CatalogManagementPage() {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        const res = deleteMeal(meal.id);
-                                        if (!res.ok) showMsg("err", res.error ?? "تعذر الحذف");
-                                        else showMsg("ok", "تم حذف الوجبة.");
-                                      }}
+                                      onClick={() =>
+                                        setConfirmDeleteMeal({ id: meal.id, name: meal.name })
+                                      }
                                       aria-label={`حذف ${meal.name}`}
-                                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                                      className="px-3 py-1.5 text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                                     >
-                                      <Trash2 className="w-4 h-4" />
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      حذف
                                     </button>
                                   </div>
                                 </div>
@@ -659,6 +663,42 @@ export default function CatalogManagementPage() {
           </div>
         </div>
       </div>
+
+      <AccessibleModal
+        open={Boolean(confirmDeleteMeal)}
+        onClose={() => setConfirmDeleteMeal(null)}
+        title="تأكيد حذف الوجبة"
+      >
+        {confirmDeleteMeal && (
+          <div className="space-y-4 text-sm">
+            <p className="text-slate-700">
+              هل أنت متأكد من حذف وجبة <strong>«{confirmDeleteMeal.name}»</strong>؟ سيتم
+              إزالتها من قائمة الوجبات ومن الباقات فوراً.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMeal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = deleteMeal(confirmDeleteMeal.id);
+                  setConfirmDeleteMeal(null);
+                  if (!res.ok) showMsg("err", res.error ?? "تعذر الحذف");
+                  else showMsg("ok", `تم حذف وجبة "${confirmDeleteMeal.name}" بنجاح.`);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
+          </div>
+        )}
+      </AccessibleModal>
     </AdminShell>
   );
 }
