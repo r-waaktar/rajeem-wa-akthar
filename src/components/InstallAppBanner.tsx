@@ -21,9 +21,10 @@ export function InstallAppBanner() {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
-  if (!deferredPrompt || dismissed) return null;
+  if (dismissed) return null;
 
   const handleInstall = async () => {
+    if (!deferredPrompt) return;
     await deferredPrompt.prompt();
     const choice = await deferredPrompt.userChoice;
     if (choice.outcome === "accepted") {
@@ -38,22 +39,31 @@ export function InstallAppBanner() {
           <Smartphone className="w-5 h-5" />
         </div>
         <div className="text-xs sm:text-sm">
-          <div className="font-extrabold">ثبّت تطبيق «رجيم وأكثر» على جهازك</div>
+          <div className="font-extrabold">تطبيق «رجيم وأكثر» للأندرويد (الإصدار 2.0)</div>
           <div className="text-emerald-100 text-[11px]">
-            وصول سريع بضغطة واحدة لمتابعة اشتراكك ووجباتك كالتطبيق الأصلي
+            حمّل أحدث نسخة APK أو ثبّت التطبيق على جهازك لمتابعة اشتراكك ووجباتك بسهولة
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleInstall}
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href="/downloads/rajeem-wa-akthar.apk"
+          download="rajeem-wa-akthar-v2.0.apk"
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-extrabold shadow-sm"
         >
           <Download className="w-3.5 h-3.5" />
-          تثبيت الآن
-        </button>
+          تحميل APK (v2.0)
+        </a>
+        {deferredPrompt && (
+          <button
+            type="button"
+            onClick={handleInstall}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-800/60 hover:bg-emerald-800 text-white text-xs font-extrabold border border-white/25"
+          >
+            تثبيت سريع
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setDismissed(true)}
