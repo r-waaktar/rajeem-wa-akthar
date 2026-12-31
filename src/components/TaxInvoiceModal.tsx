@@ -99,119 +99,162 @@ export function TaxInvoiceModal({
           </button>
         </div>
 
-        <div className="thermal-80mm-sheet p-4 space-y-2.5 text-xs text-slate-900">
-          <div className="text-center border-b border-dashed border-slate-300 pb-2.5">
+        <div className="thermal-80mm-sheet p-5 space-y-2.5 text-[11px] text-slate-900">
+          {/* Header */}
+          <div className="text-center border-b-2 border-slate-900 pb-2">
             <img
               src={logoUrl}
               alt={invoice.sellerName}
-              className="thermal-logo w-14 h-14 rounded-xl object-cover mx-auto mb-1.5 border border-amber-300/70 bg-black"
+              className="thermal-logo w-12 h-12 rounded-xl object-cover mx-auto mb-1.5 border border-slate-300 bg-black"
             />
             <h2 className="text-sm font-extrabold text-slate-900">{invoice.sellerName}</h2>
-            {businessAddress && (
-              <p className="text-[11px] text-slate-600 mt-0.5">{businessAddress}</p>
-            )}
-            <p className="text-[11px] text-slate-700 mt-0.5 font-semibold">
-              الرقم الضريبي: <span className="font-mono">{invoice.vatNumber}</span>
+            <p className="text-[10px] text-slate-800 mt-0.5 font-semibold">
+              الرقم الضريبي : <span className="font-mono">{invoice.vatNumber}</span>
             </p>
-            <div className="inline-block mt-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 text-[11px] font-extrabold text-slate-900">
-              فاتورة ضريبية مبسطة #{invoice.invoiceNumber}
-            </div>
-          </div>
-
-          <div className="space-y-1 text-[11px] border-b border-dashed border-slate-300 pb-2">
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-600">العميل:</span>
-              <strong className="text-slate-900 text-left">{invoice.customerName}</strong>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-600">الجوال:</span>
-              <strong className="text-slate-900 font-mono">{invoice.customerPhone || "—"}</strong>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-600">التاريخ:</span>
-              <strong className="text-slate-900">
-                {new Date(invoice.issuedAt).toLocaleString("ar-SA")}
-              </strong>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-600">الموظف:</span>
-              <strong className="text-slate-900">{invoice.issuedBy}</strong>
-            </div>
-          </div>
-
-          <div className="border-b border-dashed border-slate-300 pb-2">
-            <div className="text-[11px] font-extrabold text-slate-800 flex justify-between pb-1 border-b border-slate-200">
-              <span>البيان / الصنف</span>
-              <span>الإجمالي</span>
-            </div>
-            {invoice.items && invoice.items.length > 0 ? (
-              <div className="divide-y divide-slate-100">
-                {invoice.items.map((item, idx) => (
-                  <div
-                    key={`${item.mealId}-${idx}`}
-                    className="py-1.5 flex justify-between items-center gap-2 text-[11px] font-bold text-slate-900"
-                  >
-                    <span>
-                      {item.mealName} ×{item.quantity}
-                    </span>
-                    <span className="shrink-0">{(item.unitPrice * item.quantity).toFixed(2)} ر.س</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="py-2 flex justify-between items-center gap-2 text-xs font-bold text-slate-900">
-                <span>{invoice.packageName}</span>
-                <span className="shrink-0">{invoice.totalAmount.toFixed(2)} ر.س</span>
-              </div>
+            {businessAddress && (
+              <p className="text-[10px] text-slate-700 mt-0.5">
+                العنوان : {businessAddress}
+              </p>
+            )}
+            {db.restaurantWhatsapp && (
+              <p className="text-[10px] text-slate-700 mt-0.5">
+                جوال : <span dir="ltr" className="font-mono">{db.restaurantWhatsapp}</span>
+              </p>
             )}
           </div>
 
-          <div className="space-y-1 text-[11px]">
+          {/* Simplified Tax Invoice Banner */}
+          <div className="text-center font-extrabold text-[11px] py-1 border-b border-slate-800">
+            فاتورة ضريبية مبسطة | Simplified Tax Invoice
+          </div>
+
+          {/* Order Meta Box */}
+          <div className="flex items-start justify-between gap-2 text-[10px] border-b border-slate-400 pb-2">
+            <div className="space-y-0.5 flex-1 min-w-0">
+              <div className="font-bold text-slate-900">
+                العميل : <span className="font-semibold">{invoice.customerName}</span>
+              </div>
+              {invoice.customerPhone && (
+                <div>
+                  الجوال : <span dir="ltr" className="font-mono">{invoice.customerPhone}</span>
+                </div>
+              )}
+              <div>
+                التاريخ :{" "}
+                <span dir="ltr" className="font-mono">
+                  {new Date(invoice.issuedAt).toLocaleString("en-GB", {
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </div>
+              <div>مستخدم : {invoice.issuedBy}</div>
+              <div className="font-mono font-bold">SN#{invoice.invoiceNumber}</div>
+            </div>
+
+            <div className="border-2 border-slate-900 px-2.5 py-1 text-center shrink-0">
+              <div className="text-base font-extrabold font-mono leading-none">
+                {invoice.invoiceNumber.replace(/[^\d]/g, "") || "1"}
+              </div>
+              <div className="text-[9px] font-bold mt-0.5">
+                {invoice.paymentStatus === "paid" ? "مسدد" : invoice.paymentStatus === "partial" ? "جزئي" : "آجل"}
+              </div>
+            </div>
+          </div>
+
+          {/* 4-Column Items Table */}
+          <div className="border-b border-slate-800 pb-1.5">
+            <table className="w-full table-fixed text-[10px] text-right">
+              <thead>
+                <tr className="border-b border-slate-800 font-extrabold text-slate-900">
+                  <th className="py-1 w-[44%]">الصنف</th>
+                  <th className="py-1 w-[18%] text-center">الوحدة</th>
+                  <th className="py-1 w-[14%] text-center">كمية</th>
+                  <th className="py-1 w-[24%] text-left">السعر</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {invoice.items && invoice.items.length > 0 ? (
+                  invoice.items.map((item, idx) => (
+                    <tr key={`${item.mealId}-${idx}`} className="font-semibold text-slate-900">
+                      <td className="py-1 break-words">{item.mealName}</td>
+                      <td className="py-1 text-center">وجبة</td>
+                      <td className="py-1 text-center font-mono">{item.quantity}</td>
+                      <td className="py-1 text-left font-mono font-bold">
+                        {(item.unitPrice * item.quantity).toFixed(2)}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr className="font-semibold text-slate-900">
+                    <td className="py-1 break-words">{invoice.packageName}</td>
+                    <td className="py-1 text-center">باقة</td>
+                    <td className="py-1 text-center font-mono">1</td>
+                    <td className="py-1 text-left font-mono font-bold">
+                      {invoice.totalAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Totals */}
+          <div className="space-y-1 text-[10.5px]">
             {invoice.discountAmount && invoice.discountAmount > 0 && (
-              <div className="flex justify-between text-emerald-700 font-bold">
-                <span>خصم ({invoice.discountLabel ?? "عرض"}):</span>
-                <span>-{invoice.discountAmount.toFixed(2)} ر.س</span>
+              <div className="flex justify-between font-bold text-slate-800">
+                <span>خصم ({invoice.discountLabel ?? "عرض"}) :</span>
+                <span className="font-mono">-{invoice.discountAmount.toFixed(2)}</span>
               </div>
             )}
-            <div className="flex justify-between text-slate-700">
-              <span>قبل الضريبة:</span>
-              <span className="font-bold">{invoice.subtotal.toFixed(2)} ر.س</span>
+            <div className="flex justify-between">
+              <span>مجموع الفاتورة قبل الضريبة :</span>
+              <span className="font-mono font-bold">{invoice.subtotal.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between text-slate-700">
-              <span>ضريبة القيمة المضافة (15%):</span>
-              <span className="font-bold">{invoice.vatAmount.toFixed(2)} ر.س</span>
+            <div className="flex justify-between">
+              <span>يشمل ضريبة القيمة المضافة (15%) :</span>
+              <span className="font-mono font-bold">{invoice.vatAmount.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between text-sm font-extrabold text-slate-900 pt-1 border-t border-slate-200">
-              <span>الإجمالي المستحق:</span>
-              <span>{invoice.totalAmount.toFixed(2)} ر.س</span>
+            <div className="flex justify-between text-xs font-extrabold text-slate-900 py-1 border-y border-slate-800">
+              <span>الإجمالي :</span>
+              <span className="font-mono">{invoice.totalAmount.toFixed(2)} ر.س</span>
             </div>
-            <div className="flex justify-between text-emerald-700 font-bold">
-              <span>المدفوع:</span>
-              <span>{invoice.paidAmount.toFixed(2)} ر.س</span>
+            <div className="flex justify-between text-[10px] font-bold pt-0.5">
+              <span>المبلغ المدفوع : {invoice.paidAmount.toFixed(2)}</span>
+              <span>المبلغ المتبقي : {invoice.remainingAmount.toFixed(2)}</span>
             </div>
-            {invoice.remainingAmount > 0 && (
-              <div className="flex justify-between text-rose-700 font-bold">
-                <span>المتبقي:</span>
-                <span>{invoice.remainingAmount.toFixed(2)} ر.س</span>
-              </div>
-            )}
           </div>
 
-          {/* ZATCA QR Code */}
-          <div className="flex flex-col items-center justify-center pt-2 border-t border-dashed border-slate-300">
+          {/* Invoice Number + ZATCA QR Code */}
+          <div className="flex flex-col items-center justify-center pt-1.5 border-t border-dashed border-slate-400">
+            <div className="text-[10px] font-mono font-bold tracking-widest mb-1">
+              {invoice.invoiceNumber}
+            </div>
             {qrDataUrl ? (
               <img
                 src={qrDataUrl}
                 alt="ZATCA QR Code"
-                className="thermal-qr w-32 h-32 border border-slate-200 rounded-lg p-1 bg-white"
+                className="thermal-qr w-28 h-28 border border-slate-300 rounded p-0.5 bg-white"
               />
             ) : (
-              <div className="w-32 h-32 bg-slate-100 rounded-lg animate-pulse" />
+              <div className="w-28 h-28 bg-slate-100 rounded animate-pulse" />
             )}
-            <span className="text-[10px] text-slate-600 mt-1 font-semibold text-center">
-              رمز QR متوافق مع هيئة الزكاة والضريبة والجمارك
+            <span className="text-[9px] text-slate-600 mt-1 font-semibold text-center">
+              فاتورة متوافقة مع هيئة الزكاة والضريبة والجمارك
             </span>
           </div>
+
+          {/* Footer */}
+          {(businessAddress || db.restaurantWhatsapp) && (
+            <div className="text-center text-[9px] text-slate-600 pt-1 border-t border-slate-300">
+              {businessAddress ? `العنوان : ${businessAddress}` : ""}
+              {businessAddress && db.restaurantWhatsapp ? " — " : ""}
+              {db.restaurantWhatsapp ? `جوال : ${db.restaurantWhatsapp}` : ""}
+            </div>
+          )}
         </div>
 
         <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex flex-wrap gap-2 print:hidden">

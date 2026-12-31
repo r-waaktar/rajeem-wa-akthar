@@ -178,7 +178,7 @@ html[data-theme-bg="dark"] .border-slate-100 {
 
 @page thermal80 {
   size: 80mm auto;
-  margin: 2mm;
+  margin: 2mm 3.5mm;
 }
 
 @media print {
@@ -222,12 +222,14 @@ html[data-theme-bg="dark"] .border-slate-100 {
 
   .thermal-80mm-sheet {
     page: thermal80;
-    width: 76mm !important;
-    max-width: 76mm !important;
+    width: 70mm !important;
+    max-width: 70mm !important;
     margin: 0 auto !important;
-    padding: 2mm 1.5mm !important;
-    font-size: 11px !important;
-    line-height: 1.45 !important;
+    padding: 2mm 2.5mm !important;
+    box-sizing: border-box !important;
+    overflow-wrap: break-word !important;
+    font-size: 10.5px !important;
+    line-height: 1.4 !important;
     color: #000000 !important;
     background: #ffffff !important;
   }

@@ -10,8 +10,17 @@ import {
   Gift,
   CheckCircle2,
   AlertTriangle,
+  MonitorSmartphone,
+  LayoutGrid,
+  PauseCircle,
+  FolderOpen,
+  Printer,
+  Truck,
+  StickyNote,
+  XCircle,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { AccessibleModal } from "@/components/AccessibleModal";
 import { TaxInvoiceModal } from "@/components/TaxInvoiceModal";
 import { useStore } from "@/lib/store";
 import {
@@ -39,6 +48,24 @@ export default function DirectSalesPosPage() {
   const [externalDriverFee, setExternalDriverFee] = useState<number>(15);
   const [customerDeliveryFee, setCustomerDeliveryFee] = useState<number>(0);
   const [deliveryNotes, setDeliveryNotes] = useState("");
+
+  // Touch-screen POS mode state
+  const [posLayoutMode, setPosLayoutMode] = useState<"standard" | "touch">("standard");
+  const [selectedCartMealId, setSelectedCartMealId] = useState<string | null>(null);
+  const [numpadBuffer, setNumpadBuffer] = useState<string>("");
+  const [heldInvoices, setHeldInvoices] = useState<
+    {
+      id: string;
+      label: string;
+      cart: Record<string, number>;
+      customerName: string;
+      customerPhone: string;
+      createdAt: string;
+    }[]
+  >([]);
+  const [heldModalOpen, setHeldModalOpen] = useState(false);
+  const [touchDeliveryOpen, setTouchDeliveryOpen] = useState(false);
+  const [touchCustomerOpen, setTouchCustomerOpen] = useState(false);
 
   const internalDrivers = useMemo(
     () => db.staff.filter((s) => s.isActive && s.role === "driver"),
@@ -97,6 +124,8 @@ export default function DirectSalesPosPage() {
   }
 
   const updateQty = (mealId: string, delta: number) => {
+    setSelectedCartMealId(mealId);
+    setNumpadBuffer("");
     setCart((prev) => {
       const nextQty = Math.max(0, (prev[mealId] ?? 0) + delta);
       if (nextQty === 0) {
@@ -106,6 +135,70 @@ export default function DirectSalesPosPage() {
       }
       return { ...prev, [mealId]: nextQty };
     });
+  };
+
+  const setExactQty = (mealId: string, qty: number) => {
+    setCart((prev) => {
+      if (qty <= 0) {
+        const copy = { ...prev };
+        delete copy[mealId];
+        return copy;
+      }
+      return { ...prev, [mealId]: qty };
+    });
+  };
+
+  const handleNumpadPress = (key: string) => {
+    const targetId = selectedCartMealId ?? cartItems[0]?.mealId ?? null;
+    if (!targetId) return;
+    if (key === "Clear") {
+      setNumpadBuffer("");
+      setExactQty(targetId, 0);
+      return;
+    }
+    if (key === ".") return;
+    const nextBuf = (numpadBuffer + key).slice(0, 3);
+    const parsed = Number(nextBuf);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setNumpadBuffer(nextBuf);
+      setExactQty(targetId, parsed);
+    }
+  };
+
+  const handleHoldCurrentInvoice = () => {
+    if (cartItems.length === 0) {
+      setFeedback({ type: "err", text: "السلة فارغة — لا توجد أصناف لتعليقها." });
+      return;
+    }
+    const id = `hold-${Date.now()}`;
+    setHeldInvoices((prev) => [
+      {
+        id,
+        label: customerName.trim() || `فاتورة معلقة #${prev.length + 1}`,
+        cart: { ...cart },
+        customerName,
+        customerPhone,
+        createdAt: new Date().toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" }),
+      },
+      ...prev,
+    ]);
+    setCart({});
+    setCustomerName("");
+    setCustomerPhone("");
+    setSelectedCartMealId(null);
+    setNumpadBuffer("");
+    setFeedback({ type: "ok", text: "تم تعليق الفاتورة بنجاح، يمكنك استدعاؤها في أي وقت." });
+  };
+
+  const handleReprintLast = () => {
+    const lastPosInv = db.taxInvoices.find(
+      (i) => i.saleType === "direct" || i.saleType === "staff_free"
+    ) ?? db.taxInvoices[0];
+    if (!lastPosInv) {
+      setFeedback({ type: "err", text: "لا توجد فواتير سابقة للطباعة." });
+      return;
+    }
+    setIssuedInvoice(lastPosInv);
   };
 
   const handleCheckout = (e: React.FormEvent) => {
@@ -170,6 +263,34 @@ export default function DirectSalesPosPage() {
     <AdminShell
       title="البيع المباشر في المطعم (الكاشير)"
       subtitle="بيع الوجبات مباشرة لزبائن المحل (كاش / مدى / تحويل) بأسعارها المحددة، أو صرف وجبات مجانية للموظفين"
+      action={
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setPosLayoutMode("standard")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 ${
+              posLayoutMode === "standard"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            الوضع العادي
+          </button>
+          <button
+            type="button"
+            onClick={() => setPosLayoutMode("touch")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 ${
+              posLayoutMode === "touch"
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <MonitorSmartphone className="w-3.5 h-3.5" />
+            شاشات اللمس (POS)
+          </button>
+        </div>
+      }
     >
       {feedback && (
         <div
@@ -184,7 +305,336 @@ export default function DirectSalesPosPage() {
         </div>
       )}
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      {posLayoutMode === "touch" ? (
+        <div className="space-y-3">
+          {/* Touch Top Action Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleHoldCurrentInvoice}
+                className="min-h-11 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <PauseCircle className="w-4 h-4" />
+                تعليق الفاتورة
+              </button>
+              <button
+                type="button"
+                onClick={() => setHeldModalOpen(true)}
+                className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <FolderOpen className="w-4 h-4" />
+                استدعاء فاتورة معلقة ({heldInvoices.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleReprintLast}
+                className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-4 h-4 text-emerald-700" />
+                طباعة سابقة (80mm)
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTouchDeliveryOpen(true)}
+                className={`min-h-11 px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border ${
+                  deliveryMode !== "none"
+                    ? "bg-teal-600 text-white border-teal-600"
+                    : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                <Truck className="w-4 h-4" />
+                {deliveryMode === "none"
+                  ? "توصيل Delivery"
+                  : deliveryMode === "internal"
+                  ? "توصيل: سيارة المطعم"
+                  : "توصيل: خارجي"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTouchCustomerOpen(true)}
+                className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <StickyNote className="w-4 h-4 text-amber-600" />
+                العميل / نوع البيع
+              </button>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-12 gap-4">
+            {/* Touch Categories + Big Product Tiles */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCatId("all")}
+                  className={`min-h-12 px-4 py-2 rounded-xl text-xs font-extrabold transition-colors ${
+                    selectedCatId === "all"
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  الكل
+                </button>
+                {db.categories
+                  .filter((c) => c.isActive)
+                  .map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCatId(cat.id)}
+                      className={`min-h-12 px-4 py-2 rounded-xl text-xs font-extrabold transition-colors ${
+                        selectedCatId === cat.id
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {visibleMeals.map((meal) => {
+                  const qtyInCart = cart[meal.id] ?? 0;
+                  return (
+                    <button
+                      key={meal.id}
+                      type="button"
+                      onClick={() => updateQty(meal.id, 1)}
+                      className={`min-h-24 p-3 rounded-2xl border text-right flex flex-col justify-between transition-all active:scale-95 ${
+                        qtyInCart > 0
+                          ? "bg-emerald-50 border-emerald-400 shadow-sm"
+                          : "bg-white border-slate-200 hover:border-emerald-300"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <span className="font-extrabold text-slate-900 text-xs leading-snug">
+                          {meal.name}
+                        </span>
+                        {qtyInCart > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold shrink-0">
+                            {qtyInCart}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between w-full pt-2">
+                        <span className="text-[11px] text-slate-500">
+                          {meal.defaultWeightGrams} جم
+                        </span>
+                        <span className="text-sm font-extrabold text-emerald-700">
+                          {meal.directPrice ?? 35} ر.س
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Touch Cart + Summary + Numpad Panel */}
+            <form
+              onSubmit={handleCheckout}
+              className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3 h-fit"
+            >
+              {/* Summary & Big Green Total Display */}
+              <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">قبل الضريبة:</span>
+                  <strong className="font-mono">{(totalAmount / 1.15).toFixed(2)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">ضريبة VAT (15%):</span>
+                  <strong className="font-mono">{(totalAmount - totalAmount / 1.15).toFixed(2)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">رسوم توصيل:</span>
+                  <strong className="font-mono">
+                    {(deliveryMode !== "none" ? customerDeliveryFee : 0).toFixed(2)}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">الأصناف:</span>
+                  <strong className="font-mono">{cartItems.length}</strong>
+                </div>
+              </div>
+
+              <div className="bg-emerald-500 text-white rounded-xl py-2.5 px-4 text-center font-mono text-3xl font-extrabold tracking-wide shadow-inner">
+                {totalAmount.toFixed(2)} <span className="text-sm font-bold">ر.س</span>
+              </div>
+
+              {/* Quick Clear Row */}
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setTouchCustomerOpen(true)}
+                  className="min-h-10 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold"
+                >
+                  بيانات العميل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedCartMealId ?? cartItems[0]?.mealId;
+                    if (target) setExactQty(target, 0);
+                  }}
+                  disabled={cartItems.length === 0}
+                  className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold disabled:opacity-40"
+                >
+                  إلغاء صنف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCart({});
+                    setSelectedCartMealId(null);
+                    setNumpadBuffer("");
+                  }}
+                  disabled={cartItems.length === 0}
+                  className="min-h-10 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold inline-flex items-center justify-center gap-1 disabled:opacity-40"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  إلغاء الفاتورة
+                </button>
+              </div>
+
+              {/* 5-Column Cart Table */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-52 overflow-y-auto">
+                <table className="w-full text-[11px] text-right">
+                  <thead className="bg-slate-100 text-slate-700 font-bold sticky top-0">
+                    <tr>
+                      <th className="py-2 px-2">الصنف</th>
+                      <th className="py-2 px-1 text-center">الوحدة</th>
+                      <th className="py-2 px-1 text-center">كمية</th>
+                      <th className="py-2 px-1 text-center">فردي</th>
+                      <th className="py-2 px-2 text-left">السعر</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cartItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-slate-400">
+                          اضغط على الوجبات لإضافتها إلى الفاتورة
+                        </td>
+                      </tr>
+                    ) : (
+                      cartItems.map((it) => {
+                        const isSel =
+                          (selectedCartMealId ?? cartItems[0]?.mealId) === it.mealId;
+                        return (
+                          <tr
+                            key={it.mealId}
+                            onClick={() => {
+                              setSelectedCartMealId(it.mealId);
+                              setNumpadBuffer("");
+                            }}
+                            className={`cursor-pointer ${
+                              isSel ? "bg-emerald-50 font-bold" : "hover:bg-slate-50"
+                            }`}
+                          >
+                            <td className="py-2 px-2 text-slate-900">{it.meal?.name}</td>
+                            <td className="py-2 px-1 text-center text-slate-500">وجبة</td>
+                            <td className="py-2 px-1 text-center font-mono font-bold">
+                              {it.quantity}
+                            </td>
+                            <td className="py-2 px-1 text-center font-mono">
+                              {it.unitPrice.toFixed(0)}
+                            </td>
+                            <td className="py-2 px-2 text-left font-mono font-bold text-emerald-700">
+                              {(it.unitPrice * it.quantity).toFixed(2)}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Touch Numpad + Qty +/- */}
+              <div className="grid grid-cols-4 gap-1.5">
+                <div className="col-span-1 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedCartMealId ?? cartItems[0]?.mealId;
+                      if (target) updateQty(target, 1);
+                    }}
+                    disabled={cartItems.length === 0}
+                    className="flex-1 min-h-14 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-extrabold disabled:opacity-40"
+                  >
+                    +
+                    <br />
+                    زيادة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedCartMealId ?? cartItems[0]?.mealId;
+                      if (target) updateQty(target, -1);
+                    }}
+                    disabled={cartItems.length === 0}
+                    className="flex-1 min-h-14 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-extrabold disabled:opacity-40"
+                  >
+                    -
+                    <br />
+                    إنقاص
+                  </button>
+                </div>
+
+                <div className="col-span-3 grid grid-cols-3 gap-1.5">
+                  {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "Clear"].map(
+                    (k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => handleNumpadPress(k)}
+                        className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 font-mono font-extrabold text-sm text-slate-900"
+                      >
+                        {k}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {/* Quick Payment Method */}
+              {saleKind === "walk_in" && (
+                <div className="grid grid-cols-3 gap-1.5 text-xs">
+                  {(["cash", "mada", "transfer"] as PaymentMethod[]).map((pm) => (
+                    <button
+                      key={pm}
+                      type="button"
+                      onClick={() => setPaymentMethod(pm)}
+                      className={`min-h-10 rounded-xl font-bold border ${
+                        paymentMethod === pm
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {pm === "cash" ? "نقدي" : pm === "mada" ? "مدى / شبكة" : "تحويل"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={cartItems.length === 0}
+                className="min-h-12 w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-extrabold"
+              >
+                {saleKind === "staff_free"
+                  ? "تأكيد صرف الوجبة المجانية"
+                  : "متابعة وإتمام البيع والطباعة (80mm)"}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : (
+        <div className="grid lg:grid-cols-3 gap-6">
         {/* Meals Grid */}
         <div className="lg:col-span-2 space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap gap-1.5">
@@ -579,6 +1029,239 @@ export default function DirectSalesPosPage() {
           </button>
         </form>
       </div>
+      )}
+
+      {/* Held Invoices Modal */}
+      <AccessibleModal
+        open={heldModalOpen}
+        onClose={() => setHeldModalOpen(false)}
+        title="الفواتير المعلقة"
+      >
+        {heldInvoices.length === 0 ? (
+          <div className="text-xs text-slate-500 py-6 text-center">
+            لا توجد فواتير معلقة حالياً.
+          </div>
+        ) : (
+          <div className="space-y-2 text-xs">
+            {heldInvoices.map((h) => (
+              <div
+                key={h.id}
+                className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50"
+              >
+                <div>
+                  <div className="font-bold text-slate-900">{h.label}</div>
+                  <div className="text-slate-500">
+                    {Object.values(h.cart).reduce((a, b) => a + b, 0)} وجبات • {h.createdAt}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCart(h.cart);
+                      setCustomerName(h.customerName);
+                      setCustomerPhone(h.customerPhone);
+                      setHeldInvoices((prev) => prev.filter((x) => x.id !== h.id));
+                      setHeldModalOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                  >
+                    استدعاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHeldInvoices((prev) => prev.filter((x) => x.id !== h.id))
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-100 text-rose-700 font-bold"
+                  >
+                    حذف
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </AccessibleModal>
+
+      {/* Touch Delivery Modal */}
+      <AccessibleModal
+        open={touchDeliveryOpen}
+        onClose={() => setTouchDeliveryOpen(false)}
+        title="إعداد التوصيل للطلب"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { id: "none", label: "استلام من المطعم" },
+              { id: "internal", label: "سيارة المطعم" },
+              { id: "external", label: "موصل خارجي" },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() =>
+                  setDeliveryMode(opt.id as "none" | "internal" | "external")
+                }
+                className={`py-2.5 rounded-xl font-bold border ${
+                  deliveryMode === opt.id
+                    ? "bg-emerald-600 text-white border-emerald-600"
+                    : "bg-slate-50 text-slate-700 border-slate-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {deliveryMode !== "none" && (
+            <div className="space-y-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <input
+                type="text"
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value)}
+                placeholder="عنوان التوصيل *..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+              />
+              {deliveryMode === "internal" ? (
+                <select
+                  value={internalDriverId || internalDrivers[0]?.id || ""}
+                  onChange={(e) => setInternalDriverId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                >
+                  {internalDrivers.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.fullName}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={externalDriverId || activeExternalDrivers[0]?.id || ""}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setExternalDriverId(id);
+                      const found = activeExternalDrivers.find((d) => d.id === id);
+                      if (found) setExternalDriverFee(found.defaultFeePerOrder);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                  >
+                    {activeExternalDrivers.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.defaultFeePerOrder} ر.س)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={externalDriverFee}
+                    onChange={(e) => setExternalDriverFee(Number(e.target.value))}
+                    placeholder="أجرة الموصل"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+                  />
+                </div>
+              )}
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={customerDeliveryFee}
+                onChange={(e) => setCustomerDeliveryFee(Number(e.target.value))}
+                placeholder="رسوم التوصيل على العميل (ر.س)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-bold"
+              />
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setTouchDeliveryOpen(false)}
+              className="px-5 py-2 rounded-xl bg-emerald-600 text-white font-bold"
+            >
+              حفظ وإغلاق
+            </button>
+          </div>
+        </div>
+      </AccessibleModal>
+
+      {/* Touch Customer / SaleKind Modal */}
+      <AccessibleModal
+        open={touchCustomerOpen}
+        onClose={() => setTouchCustomerOpen(false)}
+        title="بيانات العميل ونوع البيع"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setSaleKind("walk_in")}
+              className={`py-2.5 rounded-xl font-bold border ${
+                saleKind === "walk_in"
+                  ? "bg-emerald-600 text-white border-emerald-600"
+                  : "bg-slate-50 text-slate-700 border-slate-200"
+              }`}
+            >
+              بيع لزبون مباشر
+            </button>
+            <button
+              type="button"
+              onClick={() => setSaleKind("staff_free")}
+              className={`py-2.5 rounded-xl font-bold border ${
+                saleKind === "staff_free"
+                  ? "bg-amber-500 text-white border-amber-500"
+                  : "bg-slate-50 text-slate-700 border-slate-200"
+              }`}
+            >
+              وجبة مجانية لموظف
+            </button>
+          </div>
+
+          {saleKind === "walk_in" ? (
+            <>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="اسم الزبون (اختياري)"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+              <input
+                type="text"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="رقم الجوال (اختياري)"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200"
+              />
+            </>
+          ) : (
+            <select
+              value={staffName}
+              onChange={(e) => setStaffName(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 font-bold"
+            >
+              {db.staff.map((s) => (
+                <option key={s.id} value={s.fullName}>
+                  {s.fullName}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setTouchCustomerOpen(false)}
+              className="px-5 py-2 rounded-xl bg-emerald-600 text-white font-bold"
+            >
+              حفظ وإغلاق
+            </button>
+          </div>
+        </div>
+      </AccessibleModal>
 
       {issuedInvoice && (
         <TaxInvoiceModal
