@@ -263,11 +263,54 @@ export function AdminShell({
     Record<string, { paidAmount: number; method: PaymentMethod }>
   >({});
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetClickCount, setResetClickCount] = useState(0);
+  const [resetUnlocked, setResetUnlocked] = useState(false);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetPasswordError, setResetPasswordError] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
 
+  const handleResetTriggerClick = () => {
+    if (resetUnlocked) {
+      setResetPassword("");
+      setResetPasswordError(null);
+      setResetModalOpen(true);
+      return;
+    }
+    const next = resetClickCount + 1;
+    if (next >= 5) {
+      setResetClickCount(0);
+      setResetUnlocked(true);
+      setResetPassword("");
+      setResetPasswordError(null);
+      setResetModalOpen(true);
+    } else {
+      setResetClickCount(next);
+    }
+  };
+
   const handleConfirmBackupAndReset = async () => {
+    setResetPasswordError(null);
+    if (!resetPassword.trim()) {
+      setResetPasswordError("يرجى إدخال كلمة مرور / رمز المدير السري للمتابعة.");
+      return;
+    }
     setResetting(true);
     try {
+      // Verify Admin password/PIN on server first
+      const authRes = await fetch("/api/auth/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinCode: resetPassword.trim() }),
+      });
+      const authData = (await authRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        staff?: { role?: string };
+      };
+      if (!authRes.ok || !authData.ok || authData.staff?.role !== "admin") {
+        setResetPasswordError("كلمة مرور المدير غير صحيحة. غير مصرح بإعادة التعيين.");
+        return;
+      }
+
       // 1) Save server-side safety backup if authorized
       await fetch("/api/backups", {
         method: "POST",
@@ -296,6 +339,9 @@ export function AdminShell({
       await new Promise((r) => setTimeout(r, 350));
       resetDemoData();
       setResetModalOpen(false);
+      setResetUnlocked(false);
+      setResetClickCount(0);
+      setResetPassword("");
     } finally {
       setResetting(false);
     }
@@ -357,14 +403,25 @@ export function AdminShell({
             تسجيل خروج الموظف
           </button>
 
-          <button
-            type="button"
-            onClick={() => setResetModalOpen(true)}
-            className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            إعادة تعيين البيانات التجريبية
-          </button>
+          {activeStaff.role === "admin" && (
+            <button
+              type="button"
+              onClick={handleResetTriggerClick}
+              title={
+                resetUnlocked
+                  ? "مفعّل — اضغط لفتح نافذة إعادة التعيين"
+                  : `غير مفعّل — يتطلب 5 ضغطات بالماوس للتفعيل (${resetClickCount}/5)`
+              }
+              className={`flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+                resetUnlocked
+                  ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                  : "border-slate-200 text-slate-400 bg-slate-50/50 cursor-default select-none"
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>إعادة تعيين البيانات التجريبية</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -659,7 +716,15 @@ export function AdminShell({
 
       <AccessibleModal
         open={resetModalOpen}
-        onClose={() => !resetting && setResetModalOpen(false)}
+        onClose={() => {
+          if (!resetting) {
+            setResetModalOpen(false);
+            setResetUnlocked(false);
+            setResetClickCount(0);
+            setResetPassword("");
+            setResetPasswordError(null);
+          }
+        }}
         title="تأكيد إعادة تعيين البيانات التجريبية"
       >
         <div className="space-y-4 text-sm">
@@ -677,11 +742,41 @@ export function AdminShell({
             </div>
           </div>
 
+          <div className="space-y-1.5 text-xs">
+            <label
+              htmlFor="reset-admin-password"
+              className="block font-bold text-slate-700"
+            >
+              كلمة مرور / رمز المدير السري لتأكيد العملية *
+            </label>
+            <input
+              id="reset-admin-password"
+              type="password"
+              autoComplete="off"
+              value={resetPassword}
+              onChange={(e) => {
+                setResetPassword(e.target.value);
+                setResetPasswordError(null);
+              }}
+              placeholder="أدخل رمز المدير السري..."
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-widest font-bold focus:outline-none focus:ring-2 focus:ring-rose-500"
+            />
+            {resetPasswordError && (
+              <div className="text-rose-600 font-bold">{resetPasswordError}</div>
+            )}
+          </div>
+
           <div className="flex flex-wrap gap-2 justify-end pt-1">
             <button
               type="button"
               disabled={resetting}
-              onClick={() => setResetModalOpen(false)}
+              onClick={() => {
+                setResetModalOpen(false);
+                setResetUnlocked(false);
+                setResetClickCount(0);
+                setResetPassword("");
+                setResetPasswordError(null);
+              }}
               className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50"
             >
               إلغاء
