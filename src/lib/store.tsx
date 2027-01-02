@@ -9,6 +9,7 @@ import {
   ComplaintType,
   Customer,
   CustomerComplaint,
+  DEFAULT_PREPARATION_TYPES,
   DeliveryOrder,
   DeliveryStatus,
   DeliveryType,
@@ -223,6 +224,11 @@ interface StoreContextValue {
     >
   ) => ActionResult;
   deleteMeal: (id: string) => ActionResult;
+
+  // Preparation Types (أنواع / طرق التحضير)
+  addPreparationType: (name: string) => ActionResult;
+  updatePreparationType: (oldName: string, newName: string) => ActionResult;
+  deletePreparationType: (name: string) => ActionResult;
 
   // Customers & Subscriptions Edit (Admin)
   updateCustomerImage: (customerId: string, imageUrl?: string) => ActionResult;
@@ -1087,6 +1093,73 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...p,
           defaultQuotas: p.defaultQuotas.filter((pm) => pm.mealId !== id),
         })),
+      }));
+      return { ok: true };
+    },
+    [commitDb]
+  );
+
+  const addPreparationType = useCallback(
+    (rawName: string): ActionResult => {
+      const name = rawName.trim();
+      if (!name) return { ok: false, error: "يرجى إدخال اسم نوع التحضير." };
+      const current = db.preparationTypes ?? DEFAULT_PREPARATION_TYPES;
+      if (current.includes(name)) {
+        return { ok: false, error: "هذا النوع موجود بالفعل." };
+      }
+      commitDb((prev) => ({
+        ...prev,
+        preparationTypes: [...(prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES), name],
+      }));
+      return { ok: true };
+    },
+    [db.preparationTypes, commitDb]
+  );
+
+  const updatePreparationType = useCallback(
+    (oldName: string, rawNewName: string): ActionResult => {
+      const newName = rawNewName.trim();
+      if (!newName) return { ok: false, error: "يرجى إدخال الاسم الجديد." };
+      const current = db.preparationTypes ?? DEFAULT_PREPARATION_TYPES;
+      if (oldName !== newName && current.includes(newName)) {
+        return { ok: false, error: "يوجد نوع آخر بنفس الاسم." };
+      }
+      commitDb((prev) => ({
+        ...prev,
+        preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).map((t) =>
+          t === oldName ? newName : t
+        ),
+        meals: prev.meals.map((m) =>
+          m.preparationOptions?.includes(oldName)
+            ? {
+                ...m,
+                preparationOptions: m.preparationOptions.map((o) =>
+                  o === oldName ? newName : o
+                ),
+              }
+            : m
+        ),
+      }));
+      return { ok: true };
+    },
+    [db.preparationTypes, commitDb]
+  );
+
+  const deletePreparationType = useCallback(
+    (name: string): ActionResult => {
+      commitDb((prev) => ({
+        ...prev,
+        preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).filter(
+          (t) => t !== name
+        ),
+        meals: prev.meals.map((m) =>
+          m.preparationOptions?.includes(name)
+            ? {
+                ...m,
+                preparationOptions: m.preparationOptions.filter((o) => o !== name),
+              }
+            : m
+        ),
       }));
       return { ok: true };
     },
@@ -3135,6 +3208,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     addMeal,
     updateMeal,
     deleteMeal,
+    addPreparationType,
+    updatePreparationType,
+    deletePreparationType,
     updateCustomerImage,
     updateCustomerDetails,
     deleteCustomer,

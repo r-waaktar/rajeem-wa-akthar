@@ -881,6 +881,9 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     upsertSetting.run("paymentGateway", JSON.stringify(data.paymentGateway ?? INITIAL_SEED.paymentGateway), now);
     upsertSetting.run("themeSettings", JSON.stringify(data.themeSettings ?? INITIAL_SEED.themeSettings), now);
     upsertSetting.run("restaurantWhatsapp", JSON.stringify(data.restaurantWhatsapp ?? INITIAL_SEED.restaurantWhatsapp), now);
+    if (data.preparationTypes) {
+      upsertSetting.run("preparationTypes", JSON.stringify(data.preparationTypes), now);
+    }
     upsertSetting.run("lastUpdatedAt", JSON.stringify(now), now);
 
     db.exec("COMMIT");
@@ -1250,6 +1253,7 @@ export function readFullDatabase(): AppDatabase {
     paymentGateway: (settingsMap.get("paymentGateway") as PaymentGatewaySettings) ?? INITIAL_SEED.paymentGateway,
     themeSettings: (settingsMap.get("themeSettings") as ThemeSettings) ?? INITIAL_SEED.themeSettings,
     restaurantWhatsapp: (settingsMap.get("restaurantWhatsapp") as string) ?? INITIAL_SEED.restaurantWhatsapp,
+    preparationTypes: (settingsMap.get("preparationTypes") as string[] | undefined) ?? undefined,
     lastUpdatedAt: (settingsMap.get("lastUpdatedAt") as string) ?? new Date().toISOString(),
   };
 }

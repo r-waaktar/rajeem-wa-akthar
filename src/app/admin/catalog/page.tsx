@@ -16,8 +16,7 @@ import { AccessibleModal } from "@/components/AccessibleModal";
 import { ImageUploadField } from "@/components/ImageUploadField";
 import { useStore } from "@/lib/store";
 import { COMMON_ALLERGENS } from "@/lib/validation";
-
-const COMMON_PREP_OPTIONS = ["مسلوق", "محمر", "مشوي", "مقلي", "على البخار", "بالفرن"];
+import { DEFAULT_PREPARATION_TYPES } from "@/types/database";
 
 export default function CatalogManagementPage() {
   const {
@@ -29,7 +28,15 @@ export default function CatalogManagementPage() {
     addMeal,
     updateMeal,
     deleteMeal,
+    addPreparationType,
+    updatePreparationType,
+    deletePreparationType,
   } = useStore();
+
+  const prepTypes = db.preparationTypes ?? DEFAULT_PREPARATION_TYPES;
+  const [newPrepTypeInput, setNewPrepTypeInput] = useState("");
+  const [editingPrepType, setEditingPrepType] = useState<string | null>(null);
+  const [editingPrepTypeValue, setEditingPrepTypeValue] = useState("");
 
   const [newCategoryName, setNewCategoryName] = useState("");
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
@@ -245,6 +252,115 @@ export default function CatalogManagementPage() {
               );
             })}
           </div>
+
+          {/* Preparation Types Management (Add / Edit / Delete) */}
+          <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
+            <div className="font-bold text-slate-900 text-sm">
+              أنواع / طرق التحضير (اختياري)
+            </div>
+            <p className="text-[11px] text-slate-500">
+              أضف وعدّل واحذف طرق التحضير (مثل: مسلوق، محمر، مشوي، مقلي) لتظهر عند إضافة أو تعديل الوجبات.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newPrepTypeInput}
+                onChange={(e) => setNewPrepTypeInput(e.target.value)}
+                placeholder="نوع تحضير جديد..."
+                className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const res = addPreparationType(newPrepTypeInput);
+                  if (!res.ok) showMsg("err", res.error ?? "تعذرت الإضافة");
+                  else {
+                    setNewPrepTypeInput("");
+                    showMsg("ok", "تمت إضافة نوع التحضير.");
+                  }
+                }}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                إضافة
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {prepTypes.map((pt) => {
+                const isEd = editingPrepType === pt;
+                return (
+                  <div
+                    key={pt}
+                    className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-100 bg-slate-50/70 text-xs"
+                  >
+                    {isEd ? (
+                      <div className="flex items-center gap-1.5 flex-1">
+                        <input
+                          type="text"
+                          value={editingPrepTypeValue}
+                          onChange={(e) => setEditingPrepTypeValue(e.target.value)}
+                          className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 text-xs bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = updatePreparationType(pt, editingPrepTypeValue);
+                            if (!res.ok) showMsg("err", res.error ?? "تعذر التعديل");
+                            else {
+                              setEditingPrepType(null);
+                              showMsg("ok", "تم تعديل نوع التحضير.");
+                            }
+                          }}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                          title="حفظ"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingPrepType(null)}
+                          className="p-1.5 text-slate-500 hover:bg-slate-200 rounded-lg"
+                          title="إلغاء"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="font-bold text-slate-800">{pt}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPrepType(pt);
+                              setEditingPrepTypeValue(pt);
+                            }}
+                            title="تعديل"
+                            className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = deletePreparationType(pt);
+                              if (!res.ok) showMsg("err", res.error ?? "تعذر الحذف");
+                              else showMsg("ok", `تم حذف "${pt}".`);
+                            }}
+                            title="حذف"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Meals Panel */}
@@ -373,7 +489,7 @@ export default function CatalogManagementPage() {
                 نوع الوجبة / طرق التحضير المتاحة للعميل والموظف (اختياري — مثال: مسلوق، محمر، مشوي، مقلي)
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {COMMON_PREP_OPTIONS.map((opt) => {
+                {prepTypes.map((opt) => {
                   const checked = newMealOptions.includes(opt);
                   return (
                     <button
@@ -588,7 +704,7 @@ export default function CatalogManagementPage() {
                                     أنواع / طرق التحضير (اختياري):
                                   </div>
                                   <div className="flex flex-wrap gap-1">
-                                    {COMMON_PREP_OPTIONS.map((opt) => {
+                                    {prepTypes.map((opt) => {
                                       const checked =
                                         editMealForm.preparationOptions.includes(opt);
                                       return (
@@ -833,6 +949,115 @@ export default function CatalogManagementPage() {
                 </div>
               );
             })}
+          </div>
+
+          {/* Preparation Types Management (Add / Edit / Delete) */}
+          <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
+            <div className="font-bold text-slate-900 text-sm">
+              أنواع / طرق التحضير (اختياري)
+            </div>
+            <p className="text-[11px] text-slate-500">
+              أضف وعدّل واحذف طرق التحضير (مثل: مسلوق، محمر، مشوي، مقلي) لتظهر عند إضافة أو تعديل الوجبات.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newPrepTypeInput}
+                onChange={(e) => setNewPrepTypeInput(e.target.value)}
+                placeholder="نوع تحضير جديد..."
+                className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const res = addPreparationType(newPrepTypeInput);
+                  if (!res.ok) showMsg("err", res.error ?? "تعذرت الإضافة");
+                  else {
+                    setNewPrepTypeInput("");
+                    showMsg("ok", "تمت إضافة نوع التحضير.");
+                  }
+                }}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                إضافة
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {prepTypes.map((pt) => {
+                const isEd = editingPrepType === pt;
+                return (
+                  <div
+                    key={pt}
+                    className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-100 bg-slate-50/70 text-xs"
+                  >
+                    {isEd ? (
+                      <div className="flex items-center gap-1.5 flex-1">
+                        <input
+                          type="text"
+                          value={editingPrepTypeValue}
+                          onChange={(e) => setEditingPrepTypeValue(e.target.value)}
+                          className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 text-xs bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = updatePreparationType(pt, editingPrepTypeValue);
+                            if (!res.ok) showMsg("err", res.error ?? "تعذر التعديل");
+                            else {
+                              setEditingPrepType(null);
+                              showMsg("ok", "تم تعديل نوع التحضير.");
+                            }
+                          }}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                          title="حفظ"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingPrepType(null)}
+                          className="p-1.5 text-slate-500 hover:bg-slate-200 rounded-lg"
+                          title="إلغاء"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="font-bold text-slate-800">{pt}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPrepType(pt);
+                              setEditingPrepTypeValue(pt);
+                            }}
+                            title="تعديل"
+                            className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = deletePreparationType(pt);
+                              if (!res.ok) showMsg("err", res.error ?? "تعذر الحذف");
+                              else showMsg("ok", `تم حذف "${pt}".`);
+                            }}
+                            title="حذف"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

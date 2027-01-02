@@ -379,6 +379,15 @@ export interface DriverSettlement {
   paidBy: string;
 }
 
+export const DEFAULT_PREPARATION_TYPES = [
+  "مسلوق",
+  "محمر",
+  "مشوي",
+  "مقلي",
+  "على البخار",
+  "بالفرن",
+];
+
 export interface AppDatabase {
   categories: Category[];
   meals: Meal[];
@@ -396,6 +405,7 @@ export interface AppDatabase {
   externalDrivers?: ExternalDriver[];
   deliveryOrders?: DeliveryOrder[];
   driverSettlements?: DriverSettlement[];
+  preparationTypes?: string[];
   packages: SubscriptionPackage[];
   staff: StaffUser[];
   businessProfile: BusinessProfile;
