@@ -19,6 +19,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useLang, LangToggleButton } from "@/lib/i18n";
 import { AccessibleModal } from "@/components/AccessibleModal";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 
@@ -27,6 +28,7 @@ type ModalKind = "pin" | "about" | "support" | null;
 export default function HomePage() {
   const router = useRouter();
   const { db, loginStaffByPin } = useStore();
+  const { t } = useLang();
   const theme = db.themeSettings;
 
   const [activeModal, setActiveModal] = useState<ModalKind>(null);
@@ -100,12 +102,13 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <LangToggleButton />
             <Link
               href="/portal"
               className="btn-3d-emerald min-h-11 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm inline-flex items-center gap-1.5"
             >
               <Smartphone className="w-4 h-4" />
-              <span>بوابة المشتركين</span>
+              <span>{t("بوابة المشتركين", "Customer Portal")}</span>
             </Link>
           </div>
         </div>
@@ -124,12 +127,14 @@ export default function HomePage() {
             />
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-3">
-            وجبات صحية محسوبة بدقة مع{" "}
+            {t("وجبات صحية محسوبة بدقة مع", "Precision-crafted healthy meals with")}{" "}
             <span className="text-emerald-700">{theme.storeTitle}</span>
           </h1>
           <p className="text-slate-600 text-base sm:text-lg leading-relaxed mb-7">
-            {theme.storeTagline} — اشترك في باقاتنا المرنة وتابع حصص وجباتك اليومية، السعرات
-            الحرارية، والأوزان بالجرام مباشرة من جوالك.
+            {t(
+              `${theme.storeTagline} — اشترك في باقاتنا المرنة وتابع حصص وجباتك اليومية، السعرات الحرارية، والأوزان بالجرام مباشرة من جوالك.`,
+              `${theme.storeTagline} — Subscribe to flexible meal plans and track your daily meal quotas, calories, and gram weights directly from your phone.`
+            )}
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -138,14 +143,14 @@ export default function HomePage() {
               className="btn-3d-emerald min-h-12 w-full sm:w-auto px-7 py-3.5 rounded-2xl font-bold text-base inline-flex items-center justify-center gap-2"
             >
               <Sparkles className="w-5 h-5" />
-              ابدأ اشتراكك أو سجّل الدخول
+              {t("ابدأ اشتراكك أو سجّل الدخول", "Start Subscription or Sign In")}
               <ArrowLeft className="w-4 h-4" />
             </Link>
             <a
               href="#packages"
               className="min-h-12 w-full sm:w-auto px-6 py-3.5 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm inline-flex items-center justify-center"
             >
-              استعرض الباقات والأسعار
+              {t("استعرض الباقات والأسعار", "Browse Plans & Pricing")}
             </a>
           </div>
         </section>

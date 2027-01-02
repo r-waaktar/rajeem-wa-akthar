@@ -197,6 +197,7 @@ interface StoreContextValue {
     carbsGrams?: number;
     fatGrams?: number;
     allergens?: string[];
+    preparationOptions?: string[];
     description?: string;
     imageUrl?: string;
   }) => ActionResult<Meal>;
@@ -214,6 +215,7 @@ interface StoreContextValue {
         | "carbsGrams"
         | "fatGrams"
         | "allergens"
+        | "preparationOptions"
         | "description"
         | "imageUrl"
         | "isActive"
@@ -311,7 +313,7 @@ interface StoreContextValue {
     customerPhone?: string;
     staffName?: string;
     paymentMethod: PaymentMethod;
-    items: { mealId: string; quantity: number }[];
+    items: { mealId: string; quantity: number; option?: string }[];
     delivery?: {
       deliveryType: DeliveryType;
       deliveryAddress: string;
@@ -376,7 +378,8 @@ interface StoreContextValue {
       externalDriverId?: string;
       externalDriverFee?: number;
       deliveryNotes?: string;
-    }
+    },
+    selectedOption?: string
   ) => ActionResult<{ deliveryOrder?: DeliveryOrder }>;
   refundMealSelection: (subscriptionId: string, mealId: string) => ActionResult;
   swapMealSelection: (subscriptionId: string, fromMealId: string, toMealId: string) => ActionResult;
@@ -391,7 +394,7 @@ interface StoreContextValue {
       deliveryNotes?: string;
     };
   }) => Promise<ActionResult>;
-  requestMealSelection: (subscriptionId: string, customerId: string, mealId: string, quantity?: number) => Promise<ActionResult<MealRequest>>;
+  requestMealSelection: (subscriptionId: string, customerId: string, mealId: string, quantity?: number, selectedOption?: string) => Promise<ActionResult<MealRequest>>;
   approveMealRequest: (requestId: string) => ActionResult;
   rejectMealRequest: (requestId: string) => ActionResult;
 
@@ -998,6 +1001,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       carbsGrams?: number;
       fatGrams?: number;
       allergens?: string[];
+      preparationOptions?: string[];
       description?: string;
       imageUrl?: string;
     }): ActionResult<Meal> => {
@@ -1018,6 +1022,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         carbsGrams: input.carbsGrams,
         fatGrams: input.fatGrams,
         allergens: input.allergens,
+        preparationOptions: input.preparationOptions?.filter((o) => o.trim().length > 0),
         description: input.description?.trim(),
         imageUrl: input.imageUrl?.trim() || undefined,
         isActive: true,
@@ -1044,6 +1049,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           | "carbsGrams"
           | "fatGrams"
           | "allergens"
+          | "preparationOptions"
           | "description"
           | "imageUrl"
           | "isActive"
@@ -1926,7 +1932,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         externalDriverId?: string;
         externalDriverFee?: number;
         deliveryNotes?: string;
-      }
+      },
+      selectedOption?: string
     ): ActionResult<{ deliveryOrder?: DeliveryOrder }> => {
       const sub = db.subscriptions.find((s) => s.id === subscriptionId);
       if (!sub || sub.status !== "active") {
@@ -1961,17 +1968,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nowIso = new Date().toISOString();
+      const optionNote = selectedOption?.trim() ? `النوع: ${selectedOption.trim()}` : "";
+      const deliveryNote = delivery
+        ? `توصيل (${delivery.deliveryType === "internal" ? "سيارة المحل" : "توصيل خارجي"})`
+        : "";
+      const combinedNotes = [optionNote, deliveryNote].filter(Boolean).join(" • ") || undefined;
       const selection: MealSelection = {
         id: makeId("sel"),
         subscriptionId,
         mealId,
         quantity,
         actionType: "issue",
+        selectedOption: selectedOption?.trim() || undefined,
         selectedAt: nowIso,
         recordedBy: recordedBy ?? activeStaff.fullName,
-        notes: delivery
-          ? `توصيل (${delivery.deliveryType === "internal" ? "سيارة المحل" : "توصيل خارجي"})`
-          : undefined,
+        notes: combinedNotes,
       };
 
       let createdDelivery: DeliveryOrder | undefined;
@@ -2000,7 +2011,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           customerName: cust?.fullName ?? "مشترك",
           customerPhone: cust?.phone ?? "غير محدد",
           deliveryAddress: delivery.deliveryAddress.trim(),
-          itemsSummary: `${mealName} ×${quantity}`,
+          itemsSummary: `${mealName}${selectedOption?.trim() ? ` (${selectedOption.trim()})` : ""} ×${quantity}`,
           deliveryType: delivery.deliveryType,
           internalDriverId: internalDrv?.id,
           internalDriverName: internalDrv?.fullName,
@@ -2058,7 +2069,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       subscriptionId: string,
       _customerId: string,
       mealId: string,
-      quantity = 1
+      quantity = 1,
+      selectedOption?: string
     ): Promise<ActionResult<MealRequest>> => {
       try {
         const res = await fetch("/api/portal/actions", {
@@ -2069,6 +2081,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             subscriptionId,
             mealId,
             quantity,
+            selectedOption,
           }),
         });
         const result = (await res.json()) as {
@@ -2113,8 +2126,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         mealId: req.mealId,
         quantity: req.quantity,
         actionType: "issue",
+        selectedOption: req.selectedOption,
         selectedAt: new Date().toISOString(),
         recordedBy: `موافقة ${activeStaff.fullName}`,
+        notes: req.selectedOption ? `النوع: ${req.selectedOption}` : undefined,
       };
 
       commitDb((prev) => ({
@@ -2509,7 +2524,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       customerPhone?: string;
       staffName?: string;
       paymentMethod: PaymentMethod;
-      items: { mealId: string; quantity: number }[];
+      items: { mealId: string; quantity: number; option?: string }[];
       delivery?: {
         deliveryType: DeliveryType;
         deliveryAddress: string;
@@ -2541,9 +2556,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const detailedItems = validItems.map((it) => {
         const meal = db.meals.find((m) => m.id === it.mealId);
         const unitPrice = input.saleKind === "staff_free" ? 0 : meal?.directPrice ?? 0;
+        const baseName = meal?.name ?? "وجبة";
         return {
           mealId: it.mealId,
-          mealName: meal?.name ?? "وجبة",
+          mealName: it.option?.trim() ? `${baseName} (${it.option.trim()})` : baseName,
           quantity: it.quantity,
           unitPrice,
         };

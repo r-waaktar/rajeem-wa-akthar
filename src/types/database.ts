@@ -31,6 +31,7 @@ export interface Meal {
   carbsGrams?: number;
   fatGrams?: number;
   allergens?: string[];
+  preparationOptions?: string[];
   description?: string;
   imageUrl?: string;
   isActive: boolean;
@@ -89,6 +90,7 @@ export interface MealSelection {
   mealId: string;
   quantity: number;
   actionType?: MealSelectionActionType;
+  selectedOption?: string;
   selectedAt: string;
   recordedBy: string;
   notes?: string;
@@ -114,6 +116,7 @@ export interface MealRequest {
   customerId: string;
   mealId: string;
   quantity: number;
+  selectedOption?: string;
   status: MealRequestStatus;
   requestedAt: string;
   resolvedAt?: string;

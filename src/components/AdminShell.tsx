@@ -28,6 +28,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useLang, LangToggleButton } from "@/lib/i18n";
 import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { AccessibleModal } from "@/components/AccessibleModal";
@@ -35,43 +36,48 @@ import { AccessibleModal } from "@/components/AccessibleModal";
 interface NavItem {
   href: string;
   label: string;
+  enLabel: string;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
   permissionKey?: keyof (typeof import("@/types/database").ROLE_PERMISSIONS)["admin"];
 }
 
-const NAV_GROUPS: { groupLabel: string; items: NavItem[] }[] = [
+const NAV_GROUPS: { groupLabel: string; enGroupLabel: string; items: NavItem[] }[] = [
   {
     groupLabel: "التشغيل اليومي",
+    enGroupLabel: "Daily Operations",
     items: [
-      { href: "/admin", label: "المشتركين والاشتراكات", icon: Users, exact: true },
-      { href: "/admin/pos", label: "البيع المباشر (الكاشير)", icon: ShoppingBag, permissionKey: "recordMeal" },
-      { href: "/admin/delivery", label: "التوصيل والمناديب", icon: Truck, permissionKey: "manageDelivery" },
-      { href: "/admin/subscriptions/new", label: "إنشاء اشتراك جديد", icon: PlusCircle, permissionKey: "createSubscription" },
+      { href: "/admin", label: "المشتركين والاشتراكات", enLabel: "Subscribers & Plans", icon: Users, exact: true },
+      { href: "/admin/pos", label: "البيع المباشر (الكاشير)", enLabel: "Direct Sales (POS)", icon: ShoppingBag, permissionKey: "recordMeal" },
+      { href: "/admin/delivery", label: "التوصيل والمناديب", enLabel: "Delivery & Drivers", icon: Truck, permissionKey: "manageDelivery" },
+      { href: "/admin/subscriptions/new", label: "إنشاء اشتراك جديد", enLabel: "New Subscription", icon: PlusCircle, permissionKey: "createSubscription" },
     ],
   },
   {
     groupLabel: "الكتالوج والعروض",
+    enGroupLabel: "Catalog & Offers",
     items: [
-      { href: "/admin/packages", label: "إدارة الباقات", icon: Package, permissionKey: "managePackages" },
-      { href: "/admin/catalog", label: "إدارة الوجبات والتصنيفات", icon: UtensilsCrossed, permissionKey: "manageCatalog" },
-      { href: "/admin/promotions", label: "العروض الترويجية", icon: Tag, permissionKey: "managePromotions" },
+      { href: "/admin/packages", label: "إدارة الباقات", enLabel: "Packages", icon: Package, permissionKey: "managePackages" },
+      { href: "/admin/catalog", label: "إدارة الوجبات والتصنيفات", enLabel: "Meals & Categories", icon: UtensilsCrossed, permissionKey: "manageCatalog" },
+      { href: "/admin/promotions", label: "العروض الترويجية", enLabel: "Promotions & Coupons", icon: Tag, permissionKey: "managePromotions" },
     ],
   },
   {
     groupLabel: "المالية والشكاوى",
+    enGroupLabel: "Finance & Support",
     items: [
-      { href: "/admin/finance", label: "المالية والفواتير والتقارير", icon: Wallet, permissionKey: "manageFinance" },
-      { href: "/admin/reports", label: "تقارير العملاء التفصيلية", icon: BarChart3 },
-      { href: "/admin/complaints", label: "الشكاوى والاقتراحات", icon: MessageSquare, permissionKey: "manageComplaints" },
+      { href: "/admin/finance", label: "المالية والفواتير والتقارير", enLabel: "Finance, VAT & Statements", icon: Wallet, permissionKey: "manageFinance" },
+      { href: "/admin/reports", label: "تقارير العملاء التفصيلية", enLabel: "Customer Reports", icon: BarChart3 },
+      { href: "/admin/complaints", label: "الشكاوى والاقتراحات", enLabel: "Complaints", icon: MessageSquare, permissionKey: "manageComplaints" },
     ],
   },
   {
     groupLabel: "النظام والصلاحيات",
+    enGroupLabel: "System & Staff",
     items: [
-      { href: "/admin/appearance", label: "المظهر والثيمات", icon: Palette, permissionKey: "manageCatalog" },
-      { href: "/admin/backups", label: "النسخ الاحتياطي", icon: Database, permissionKey: "manageStaff" },
-      { href: "/admin/staff", label: "الموظفين والصلاحيات", icon: Shield, permissionKey: "manageStaff" },
+      { href: "/admin/appearance", label: "المظهر والثيمات", enLabel: "Appearance & Themes", icon: Palette, permissionKey: "manageCatalog" },
+      { href: "/admin/backups", label: "النسخ الاحتياطي", enLabel: "Backups", icon: Database, permissionKey: "manageStaff" },
+      { href: "/admin/staff", label: "الموظفين والصلاحيات", enLabel: "Staff & Permissions", icon: Shield, permissionKey: "manageStaff" },
     ],
   },
 ];
@@ -79,16 +85,19 @@ const NAV_GROUPS: { groupLabel: string; items: NavItem[] }[] = [
 function AdminSidebarNav() {
   const pathname = usePathname();
   const { activeStaff, permissions } = useStore();
+  const { t } = useLang();
 
-  const visibleGroups: { groupLabel: string; items: NavItem[] }[] =
+  const visibleGroups: { groupLabel: string; enGroupLabel: string; items: NavItem[] }[] =
     activeStaff.role === "driver"
       ? [
           {
             groupLabel: "لوحة الموصل",
+            enGroupLabel: "Driver Panel",
             items: [
               {
                 href: "/admin/delivery",
                 label: "طلبات التوصيل (لوحة الموصل)",
+                enLabel: "Delivery Orders",
                 icon: Truck,
                 permissionKey: "manageDelivery" as const,
               },
@@ -102,7 +111,7 @@ function AdminSidebarNav() {
       {visibleGroups.map((group) => (
         <div key={group.groupLabel}>
           <div className="px-3 mb-1.5 text-[11px] font-extrabold text-slate-400">
-            {group.groupLabel}
+            {t(group.groupLabel, group.enGroupLabel)}
           </div>
           <div className="flex flex-col gap-1">
             {group.items.map((item) => {
@@ -125,10 +134,10 @@ function AdminSidebarNav() {
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span>{t(item.label, item.enLabel)}</span>
                   {!allowed && (
                     <span className="mr-auto text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
-                      مقيد
+                      {t("مقيد", "Restricted")}
                     </span>
                   )}
                 </Link>
@@ -373,6 +382,7 @@ export function AdminShell({
           </div>
 
           <div className="flex items-center gap-3">
+            <LangToggleButton />
             <div className="text-xs bg-slate-100 px-3 py-1.5 rounded-lg font-bold text-slate-800">
               {activeStaff.fullName} —{" "}
               <span className="text-emerald-700">{ROLE_LABELS[activeStaff.role]}</span>

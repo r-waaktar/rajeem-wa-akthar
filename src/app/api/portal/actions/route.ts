@@ -80,12 +80,14 @@ export async function POST(request: Request) {
         );
       }
 
+      const selectedOption = sanitizeText(body.selectedOption, 60) || undefined;
       const req: MealRequest = {
         id: makeId("req"),
         subscriptionId,
         customerId,
         mealId,
         quantity,
+        selectedOption,
         status: "pending",
         requestedAt: new Date().toISOString(),
       };

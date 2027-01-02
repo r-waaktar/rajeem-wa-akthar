@@ -17,6 +17,8 @@ import { ImageUploadField } from "@/components/ImageUploadField";
 import { useStore } from "@/lib/store";
 import { COMMON_ALLERGENS } from "@/lib/validation";
 
+const COMMON_PREP_OPTIONS = ["مسلوق", "محمر", "مشوي", "مقلي", "على البخار", "بالفرن"];
+
 export default function CatalogManagementPage() {
   const {
     db,
@@ -46,6 +48,8 @@ export default function CatalogManagementPage() {
   const [newMealCalories, setNewMealCalories] = useState<string>("350");
   const [newMealProtein, setNewMealProtein] = useState<string>("35");
   const [newMealAllergens, setNewMealAllergens] = useState<string[]>([]);
+  const [newMealOptions, setNewMealOptions] = useState<string[]>([]);
+  const [newOptionInput, setNewOptionInput] = useState("");
   const [newMealDesc, setNewMealDesc] = useState("");
   const [newMealImage, setNewMealImage] = useState("");
 
@@ -57,7 +61,9 @@ export default function CatalogManagementPage() {
     categoryId: "",
     description: "",
     imageUrl: "",
+    preparationOptions: [] as string[],
   });
+  const [editOptionInput, setEditOptionInput] = useState("");
 
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
@@ -105,6 +111,7 @@ export default function CatalogManagementPage() {
       calories: newMealCalories ? Number(newMealCalories) : undefined,
       proteinGrams: newMealProtein ? Number(newMealProtein) : undefined,
       allergens: newMealAllergens,
+      preparationOptions: newMealOptions,
       description: newMealDesc,
       imageUrl: newMealImage,
     });
@@ -113,6 +120,8 @@ export default function CatalogManagementPage() {
     setNewMealDesc("");
     setNewMealImage("");
     setNewMealAllergens([]);
+    setNewMealOptions([]);
+    setNewOptionInput("");
     setNewMealWeight(200);
     setNewMealPrice(35);
     showMsg("ok", "تمت إضافة الوجبة بنجاح.");
@@ -359,6 +368,79 @@ export default function CatalogManagementPage() {
               </div>
             </div>
 
+            <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-3 space-y-2">
+              <span className="block text-xs font-bold text-emerald-900">
+                نوع الوجبة / طرق التحضير المتاحة للعميل والموظف (اختياري — مثال: مسلوق، محمر، مشوي، مقلي)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {COMMON_PREP_OPTIONS.map((opt) => {
+                  const checked = newMealOptions.includes(opt);
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() =>
+                        setNewMealOptions((prev) =>
+                          checked ? prev.filter((x) => x !== opt) : [...prev, opt]
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                        checked
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      {checked ? `✓ ${opt}` : `+ ${opt}`}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newOptionInput}
+                  onChange={(e) => setNewOptionInput(e.target.value)}
+                  placeholder="أضف نوعاً آخر مخصصاً (مثال: سبايسي، بدون جلد)..."
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = newOptionInput.trim();
+                    if (!v) return;
+                    if (!newMealOptions.includes(v)) {
+                      setNewMealOptions((prev) => [...prev, v]);
+                    }
+                    setNewOptionInput("");
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  إضافة نوع
+                </button>
+              </div>
+              {newMealOptions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {newMealOptions.map((opt) => (
+                    <span
+                      key={opt}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold"
+                    >
+                      {opt}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewMealOptions((prev) => prev.filter((x) => x !== opt))
+                        }
+                        className="text-emerald-700 hover:text-rose-700"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
               <div className="flex-1 w-full">
                 <input
@@ -501,6 +583,88 @@ export default function CatalogManagementPage() {
                                     setEditMealForm((f) => ({ ...f, imageUrl: val }))
                                   }
                                 />
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2 text-xs">
+                                  <div className="font-bold text-slate-700">
+                                    أنواع / طرق التحضير (اختياري):
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {COMMON_PREP_OPTIONS.map((opt) => {
+                                      const checked =
+                                        editMealForm.preparationOptions.includes(opt);
+                                      return (
+                                        <button
+                                          key={opt}
+                                          type="button"
+                                          onClick={() =>
+                                            setEditMealForm((f) => ({
+                                              ...f,
+                                              preparationOptions: checked
+                                                ? f.preparationOptions.filter((x) => x !== opt)
+                                                : [...f.preparationOptions, opt],
+                                            }))
+                                          }
+                                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                            checked
+                                              ? "bg-emerald-600 text-white border-emerald-600"
+                                              : "bg-white text-slate-700 border-slate-200"
+                                          }`}
+                                        >
+                                          {opt}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="flex gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={editOptionInput}
+                                      onChange={(e) => setEditOptionInput(e.target.value)}
+                                      placeholder="نوع مخصص..."
+                                      className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const v = editOptionInput.trim();
+                                        if (!v) return;
+                                        setEditMealForm((f) => ({
+                                          ...f,
+                                          preparationOptions: f.preparationOptions.includes(v)
+                                            ? f.preparationOptions
+                                            : [...f.preparationOptions, v],
+                                        }));
+                                        setEditOptionInput("");
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                  {editMealForm.preparationOptions.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {editMealForm.preparationOptions.map((opt) => (
+                                        <span
+                                          key={opt}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold"
+                                        >
+                                          {opt}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setEditMealForm((f) => ({
+                                                ...f,
+                                                preparationOptions:
+                                                  f.preparationOptions.filter((x) => x !== opt),
+                                              }))
+                                            }
+                                          >
+                                            ×
+                                          </button>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
                                 <div className="flex gap-2 pt-1">
                                   <button
                                     type="button"
@@ -512,6 +676,7 @@ export default function CatalogManagementPage() {
                                         categoryId: editMealForm.categoryId,
                                         description: editMealForm.description.trim() || undefined,
                                         imageUrl: editMealForm.imageUrl || undefined,
+                                        preparationOptions: editMealForm.preparationOptions,
                                       });
                                       setEditingMealId(null);
                                       showMsg("ok", "تم تحديث بيانات الصنف وحفظ الصورة بنجاح.");
@@ -597,6 +762,12 @@ export default function CatalogManagementPage() {
                                           حساسية: {meal.allergens.join("، ")}
                                         </span>
                                       )}
+                                      {meal.preparationOptions &&
+                                        meal.preparationOptions.length > 0 && (
+                                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                                            الأنواع: {meal.preparationOptions.join(" / ")}
+                                          </span>
+                                        )}
                                     </div>
                                   </div>
                                 </div>
@@ -629,7 +800,9 @@ export default function CatalogManagementPage() {
                                           categoryId: meal.categoryId,
                                           description: meal.description ?? "",
                                           imageUrl: meal.imageUrl ?? "",
+                                          preparationOptions: meal.preparationOptions ?? [],
                                         });
+                                        setEditOptionInput("");
                                       }}
                                       aria-label={`تعديل ${meal.name}`}
                                       className="px-3 py-1.5 text-slate-700 bg-white border border-slate-200 hover:text-emerald-700 hover:border-emerald-300 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"

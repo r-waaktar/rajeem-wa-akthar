@@ -24,6 +24,7 @@ import { AccessibleModal } from "@/components/AccessibleModal";
 import { TaxInvoiceModal } from "@/components/TaxInvoiceModal";
 import { useStore } from "@/lib/store";
 import {
+  Meal,
   PAYMENT_METHOD_LABELS,
   PaymentMethod,
   TaxInvoice,
@@ -66,6 +67,7 @@ export default function DirectSalesPosPage() {
   const [heldModalOpen, setHeldModalOpen] = useState(false);
   const [touchDeliveryOpen, setTouchDeliveryOpen] = useState(false);
   const [touchCustomerOpen, setTouchCustomerOpen] = useState(false);
+  const [optionPickerMeal, setOptionPickerMeal] = useState<Meal | null>(null);
 
   const internalDrivers = useMemo(
     () => db.staff.filter((s) => s.isActive && s.role === "driver"),
@@ -90,10 +92,13 @@ export default function DirectSalesPosPage() {
   const cartItems = useMemo(() => {
     return Object.entries(cart)
       .filter(([, qty]) => qty > 0)
-      .map(([mealId, quantity]) => {
+      .map(([cartKey, quantity]) => {
+        const [mealId, option] = cartKey.split("::");
         const meal = db.meals.find((m) => m.id === mealId);
         return {
+          cartKey,
           mealId,
+          option,
           meal,
           quantity,
           unitPrice: saleKind === "staff_free" ? 0 : meal?.directPrice ?? 0,
@@ -190,6 +195,14 @@ export default function DirectSalesPosPage() {
     setFeedback({ type: "ok", text: "تم تعليق الفاتورة بنجاح، يمكنك استدعاؤها في أي وقت." });
   };
 
+  const handleMealTap = (meal: Meal) => {
+    if (meal.preparationOptions && meal.preparationOptions.length > 0) {
+      setOptionPickerMeal(meal);
+      return;
+    }
+    updateQty(meal.id, 1);
+  };
+
   const handleReprintLast = () => {
     const lastPosInv = db.taxInvoices.find(
       (i) => i.saleType === "direct" || i.saleType === "staff_free"
@@ -209,7 +222,7 @@ export default function DirectSalesPosPage() {
       customerPhone,
       staffName,
       paymentMethod,
-      items: cartItems.map((i) => ({ mealId: i.mealId, quantity: i.quantity })),
+      items: cartItems.map((i) => ({ mealId: i.mealId, quantity: i.quantity, option: i.option })),
       delivery:
         deliveryMode !== "none"
           ? {
@@ -404,7 +417,7 @@ export default function DirectSalesPosPage() {
                     <button
                       key={meal.id}
                       type="button"
-                      onClick={() => updateQty(meal.id, 1)}
+                      onClick={() => handleMealTap(meal)}
                       className={`min-h-24 p-3 rounded-2xl border text-right flex flex-col justify-between transition-all active:scale-95 ${
                         qtyInCart > 0
                           ? "bg-emerald-50 border-emerald-400 shadow-sm"
@@ -478,7 +491,7 @@ export default function DirectSalesPosPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const target = selectedCartMealId ?? cartItems[0]?.mealId;
+                    const target = selectedCartMealId ?? cartItems[0]?.cartKey;
                     if (target) setExactQty(target, 0);
                   }}
                   disabled={cartItems.length === 0}
@@ -523,19 +536,26 @@ export default function DirectSalesPosPage() {
                     ) : (
                       cartItems.map((it) => {
                         const isSel =
-                          (selectedCartMealId ?? cartItems[0]?.mealId) === it.mealId;
+                          (selectedCartMealId ?? cartItems[0]?.cartKey) === it.cartKey;
                         return (
                           <tr
-                            key={it.mealId}
+                            key={it.cartKey}
                             onClick={() => {
-                              setSelectedCartMealId(it.mealId);
+                              setSelectedCartMealId(it.cartKey);
                               setNumpadBuffer("");
                             }}
                             className={`cursor-pointer ${
                               isSel ? "bg-emerald-50 font-bold" : "hover:bg-slate-50"
                             }`}
                           >
-                            <td className="py-2 px-2 text-slate-900">{it.meal?.name}</td>
+                            <td className="py-2 px-2 text-slate-900">
+                              {it.meal?.name}
+                              {it.option && (
+                                <span className="text-[10px] text-emerald-700 font-bold mr-1">
+                                  ({it.option})
+                                </span>
+                              )}
+                            </td>
                             <td className="py-2 px-1 text-center text-slate-500">وجبة</td>
                             <td className="py-2 px-1 text-center font-mono font-bold">
                               {it.quantity}
@@ -560,7 +580,7 @@ export default function DirectSalesPosPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const target = selectedCartMealId ?? cartItems[0]?.mealId;
+                      const target = selectedCartMealId ?? cartItems[0]?.cartKey;
                       if (target) updateQty(target, 1);
                     }}
                     disabled={cartItems.length === 0}
@@ -573,7 +593,7 @@ export default function DirectSalesPosPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const target = selectedCartMealId ?? cartItems[0]?.mealId;
+                      const target = selectedCartMealId ?? cartItems[0]?.cartKey;
                       if (target) updateQty(target, -1);
                     }}
                     disabled={cartItems.length === 0}
@@ -718,7 +738,7 @@ export default function DirectSalesPosPage() {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => updateQty(meal.id, 1)}
+                        onClick={() => handleMealTap(meal)}
                         className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -778,12 +798,13 @@ export default function DirectSalesPosPage() {
             <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
               {cartItems.map((it) => (
                 <div
-                  key={it.mealId}
+                  key={it.cartKey}
                   className="py-2.5 flex items-center justify-between gap-2 text-xs"
                 >
                   <div>
                     <div className="font-bold text-slate-900">
-                      {it.meal?.name} × {it.quantity}
+                      {it.meal?.name}
+                      {it.option ? ` (${it.option})` : ""} × {it.quantity}
                     </div>
                     <div className="text-slate-500">
                       {(it.unitPrice * it.quantity).toFixed(2)} ر.س
@@ -791,7 +812,7 @@ export default function DirectSalesPosPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => updateQty(it.mealId, -it.quantity)}
+                    onClick={() => updateQty(it.cartKey, -it.quantity)}
                     className="p-1 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1270,6 +1291,39 @@ export default function DirectSalesPosPage() {
           onClose={() => setIssuedInvoice(null)}
         />
       )}
+
+      <AccessibleModal
+        open={Boolean(optionPickerMeal)}
+        onClose={() => setOptionPickerMeal(null)}
+        title={
+          optionPickerMeal
+            ? `اختر نوع / طريقة تحضير ${optionPickerMeal.name}`
+            : "اختر نوع الوجبة"
+        }
+      >
+        {optionPickerMeal && (
+          <div className="space-y-3 text-xs">
+            <p className="text-slate-600">
+              اختر النوع المطلوب لإضافته إلى الفاتورة:
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {(optionPickerMeal.preparationOptions ?? []).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => {
+                    updateQty(`${optionPickerMeal.id}::${opt}`, 1);
+                    setOptionPickerMeal(null);
+                  }}
+                  className="min-h-12 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-900 font-extrabold transition-colors"
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </AccessibleModal>
     </AdminShell>
   );
 }

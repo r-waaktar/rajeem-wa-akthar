@@ -66,6 +66,7 @@ function CustomerDetailContent() {
 
   const [alert, setAlert] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [confirmMealId, setConfirmMealId] = useState<string | null>(null);
+  const [mealSelectedOption, setMealSelectedOption] = useState<string>("");
   const [mealDeliveryMode, setMealDeliveryMode] = useState<"local" | "delivery">("local");
   const [mealDeliveryType, setMealDeliveryType] = useState<DeliveryType>("internal");
   const [mealDeliveryAddress, setMealDeliveryAddress] = useState("");
@@ -200,12 +201,26 @@ function CustomerDetailContent() {
           }
         : undefined;
 
-    const res = recordMealSelection(activeSub.id, mealId, 1, undefined, deliveryPayload);
+    const chosenMeal = db.meals.find((m) => m.id === mealId);
+    const resolvedOption =
+      chosenMeal?.preparationOptions && chosenMeal.preparationOptions.length > 0
+        ? mealSelectedOption || chosenMeal.preparationOptions[0]
+        : undefined;
+
+    const res = recordMealSelection(
+      activeSub.id,
+      mealId,
+      1,
+      undefined,
+      deliveryPayload,
+      resolvedOption
+    );
     if (!res.ok) {
       setAlert({ type: "err", text: res.error ?? "تعذر تسجيل الوجبة." });
       return;
     }
     setConfirmMealId(null);
+    setMealSelectedOption("");
     setMealDeliveryMode("local");
     setMealDeliveryAddress("");
     setMealDeliveryNotes("");
@@ -436,6 +451,34 @@ function CustomerDetailContent() {
                 <div className="bg-rose-50 border border-rose-300 text-rose-900 rounded-xl p-3 text-xs font-bold">
                   تحذير حساسية: هذه الوجبة تحتوي على ({matchingAllergens.join("، ")}) المسجلة في
                   ملف حساسية العميل!
+                </div>
+              )}
+
+              {m?.preparationOptions && m.preparationOptions.length > 0 && (
+                <div className="space-y-1.5 pt-1 text-xs">
+                  <label className="block font-bold text-slate-700">
+                    اختر نوع / طريقة تحضير الوجبة:
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {m.preparationOptions.map((opt) => {
+                      const activeOpt =
+                        (mealSelectedOption || m.preparationOptions?.[0]) === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setMealSelectedOption(opt)}
+                          className={`px-3 py-1.5 rounded-xl font-bold border ${
+                            activeOpt
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

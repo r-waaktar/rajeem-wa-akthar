@@ -502,6 +502,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         carbsGrams: m.carbsGrams,
         fatGrams: m.fatGrams,
         allergens: m.allergens ?? [],
+        preparationOptions: m.preparationOptions ?? [],
       });
       insertMeal.run(
         m.id,
@@ -920,6 +921,9 @@ export function readFullDatabase(): AppDatabase {
       carbsGrams: extra.carbsGrams != null ? Number(extra.carbsGrams) : undefined,
       fatGrams: extra.fatGrams != null ? Number(extra.fatGrams) : undefined,
       allergens: Array.isArray(extra.allergens) ? extra.allergens.map(String) : undefined,
+      preparationOptions: Array.isArray(extra.preparationOptions)
+        ? extra.preparationOptions.map(String)
+        : undefined,
       description: r.description ? String(r.description) : undefined,
       imageUrl: r.image_url ? String(r.image_url) : undefined,
       isActive: Boolean(r.is_active),

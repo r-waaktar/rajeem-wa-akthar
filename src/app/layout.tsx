@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { StoreProvider } from "@/lib/store";
+import { LangProvider } from "@/lib/i18n";
 import { PwaRegister } from "@/components/PwaRegister";
 import { ConnectionStatusBanner } from "@/components/ConnectionStatusBanner";
 
@@ -55,10 +56,12 @@ export default function RootLayout({
     <html lang="ar" dir="rtl" className="h-full antialiased">
       <body className="min-h-full bg-slate-50 text-slate-900 font-sans">
         <PwaRegister />
-        <StoreProvider>
-          <ConnectionStatusBanner />
-          {children}
-        </StoreProvider>
+        <LangProvider>
+          <StoreProvider>
+            <ConnectionStatusBanner />
+            {children}
+          </StoreProvider>
+        </LangProvider>
       </body>
     </html>
   );

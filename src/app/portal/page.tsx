@@ -35,6 +35,7 @@ import { PortalPaymentModal } from "@/components/PortalPaymentModal";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { InstallAppBanner } from "@/components/InstallAppBanner";
 import { useStore } from "@/lib/store";
+import { useLang, LangToggleButton } from "@/lib/i18n";
 import { resolveCouponDiscount } from "@/lib/validation";
 import {
   ComplaintType,
@@ -59,6 +60,7 @@ export default function CustomerPortalPage() {
     giftMealToFriend,
   } = useStore();
 
+  const { t } = useLang();
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [identifier, setIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -84,6 +86,12 @@ export default function CustomerPortalPage() {
   const [regCoupon, setRegCoupon] = useState("");
   const [renewCoupon, setRenewCoupon] = useState("");
   const [todayIso, setTodayIso] = useState("");
+  const [mealOptionTarget, setMealOptionTarget] = useState<{
+    mealId: string;
+    mealName: string;
+    options: string[];
+    selected: string;
+  } | null>(null);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -224,16 +232,32 @@ export default function CustomerPortalPage() {
     }
   };
 
-  const handleRequestMeal = async (mealId: string) => {
+  const handleRequestMeal = async (mealId: string, chosenOption?: string) => {
     if (!activeSub || !loggedCustomer) return;
-    const res = await requestMealSelection(activeSub.id, loggedCustomer.id, mealId, 1);
+    const meal = db.meals.find((m) => m.id === mealId);
+    if (!chosenOption && meal?.preparationOptions && meal.preparationOptions.length > 0) {
+      setMealOptionTarget({
+        mealId,
+        mealName: meal.name,
+        options: meal.preparationOptions,
+        selected: meal.preparationOptions[0],
+      });
+      return;
+    }
+    const res = await requestMealSelection(
+      activeSub.id,
+      loggedCustomer.id,
+      mealId,
+      1,
+      chosenOption
+    );
     if (!res.ok) {
       setPortalAlert({ type: "err", text: res.error ?? "تعذر إرسال طلب الوجبة." });
     } else {
-      const mealName = db.meals.find((m) => m.id === mealId)?.name ?? "الوجبة";
+      const mealName = meal?.name ?? "الوجبة";
       setPortalAlert({
         type: "ok",
-        text: `تم إرسال طلب صرف وجبة "${mealName}" للموظف. سيتم خصمها من رصيدك فور موافقة الموظف.`,
+        text: `تم إرسال طلب صرف وجبة "${mealName}${chosenOption ? ` (${chosenOption})` : ""}" للموظف. سيتم خصمها من رصيدك فور موافقة الموظف.`,
       });
     }
   };
@@ -308,19 +332,22 @@ export default function CustomerPortalPage() {
             </div>
           </div>
 
-          {loggedCustomer && (
-            <button
-              type="button"
-              onClick={() => {
-                void logoutCustomer();
-                setPortalAlert(null);
-              }}
-              className="min-h-11 text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              تسجيل الخروج
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <LangToggleButton />
+            {loggedCustomer && (
+              <button
+                type="button"
+                onClick={() => {
+                  void logoutCustomer();
+                  setPortalAlert(null);
+                }}
+                className="min-h-11 text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {t("تسجيل الخروج", "Sign Out")}
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1912,6 +1939,64 @@ export default function CustomerPortalPage() {
           onClose={() => setViewVoucher(null)}
         />
       )}
+
+      <AccessibleModal
+        open={Boolean(mealOptionTarget)}
+        onClose={() => setMealOptionTarget(null)}
+        title={
+          mealOptionTarget
+            ? `اختر نوع الوجبة — ${mealOptionTarget.mealName}`
+            : "اختر نوع الوجبة"
+        }
+      >
+        {mealOptionTarget && (
+          <div className="space-y-4 text-xs">
+            <p className="text-slate-600">
+              يرجى تحديد طريقة التحضير / النوع المفضل لهذه الوجبة قبل إرسال الطلب:
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {mealOptionTarget.options.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() =>
+                    setMealOptionTarget((prev) =>
+                      prev ? { ...prev, selected: opt } : null
+                    )
+                  }
+                  className={`py-2.5 px-3 rounded-xl font-bold border ${
+                    mealOptionTarget.selected === opt
+                      ? "bg-teal-600 text-white border-teal-600"
+                      : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setMealOptionTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = mealOptionTarget;
+                  setMealOptionTarget(null);
+                  void handleRequestMeal(target.mealId, target.selected);
+                }}
+                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold"
+              >
+                تأكيد وإرسال الطلب
+              </button>
+            </div>
+          </div>
+        )}
+      </AccessibleModal>
 
       <AccessibleModal
         open={pwModalOpen}
