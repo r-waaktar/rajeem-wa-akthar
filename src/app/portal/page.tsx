@@ -1949,13 +1949,21 @@ export default function CustomerPortalPage() {
             : "اختر نوع الوجبة"
         }
       >
-        {mealOptionTarget && (
+        {mealOptionTarget && (() => {
+          const targetMeal = db.meals.find((m) => m.id === mealOptionTarget.mealId);
+          return (
           <div className="space-y-4 text-xs">
             <p className="text-slate-600">
               يرجى تحديد طريقة التحضير / النوع المفضل لهذه الوجبة قبل إرسال الطلب:
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              {mealOptionTarget.options.map((opt) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {mealOptionTarget.options.map((opt) => {
+                const imgs =
+                  targetMeal?.preparationOptionImages?.[opt] ??
+                  db.preparationImages?.[opt] ??
+                  [];
+                const isSelected = mealOptionTarget.selected === opt;
+                return (
                 <button
                   key={opt}
                   type="button"
@@ -1964,15 +1972,28 @@ export default function CustomerPortalPage() {
                       prev ? { ...prev, selected: opt } : null
                     )
                   }
-                  className={`py-2.5 px-3 rounded-xl font-bold border ${
-                    mealOptionTarget.selected === opt
-                      ? "bg-teal-600 text-white border-teal-600"
+                  className={`p-2.5 rounded-xl font-bold border text-right flex items-center gap-3 transition-all ${
+                    isSelected
+                      ? "bg-teal-600 text-white border-teal-600 shadow-sm"
                       : "bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100"
                   }`}
                 >
-                  {opt}
+                  {imgs.length > 0 && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {imgs.slice(0, 2).map((src, idx) => (
+                        <img
+                          key={`${opt}-img-${idx}`}
+                          src={src}
+                          alt={opt}
+                          className="w-12 h-12 rounded-lg object-cover border border-white/60 bg-white"
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <span className="flex-1 leading-snug">{opt}</span>
                 </button>
-              ))}
+                );
+              })}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -1995,7 +2016,8 @@ export default function CustomerPortalPage() {
               </button>
             </div>
           </div>
-        )}
+          );
+        })()}
       </AccessibleModal>
 
       <AccessibleModal

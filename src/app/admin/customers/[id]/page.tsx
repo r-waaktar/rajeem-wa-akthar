@@ -463,18 +463,28 @@ function CustomerDetailContent() {
                     {m.preparationOptions.map((opt) => {
                       const activeOpt =
                         (mealSelectedOption || m.preparationOptions?.[0]) === opt;
+                      const optImg =
+                        m.preparationOptionImages?.[opt]?.[0] ??
+                        db.preparationImages?.[opt]?.[0];
                       return (
                         <button
                           key={opt}
                           type="button"
                           onClick={() => setMealSelectedOption(opt)}
-                          className={`px-3 py-1.5 rounded-xl font-bold border ${
+                          className={`px-3 py-1.5 rounded-xl font-bold border inline-flex items-center gap-2 ${
                             activeOpt
                               ? "bg-emerald-600 text-white border-emerald-600"
                               : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                           }`}
                         >
-                          {opt}
+                          {optImg && (
+                            <img
+                              src={optImg}
+                              alt={opt}
+                              className="w-7 h-7 rounded-lg object-cover border border-white/60 bg-white"
+                            />
+                          )}
+                          <span>{opt}</span>
                         </button>
                       );
                     })}
