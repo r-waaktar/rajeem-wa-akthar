@@ -196,8 +196,12 @@ export default function DirectSalesPosPage() {
   };
 
   const handleMealTap = (meal: Meal) => {
-    if (meal.preparationOptions && meal.preparationOptions.length > 0) {
-      setOptionPickerMeal(meal);
+    const hiddenPreps = db.hiddenPreparationTypes ?? [];
+    const activeOpts = (meal.preparationOptions ?? []).filter(
+      (opt) => !hiddenPreps.includes(opt)
+    );
+    if (activeOpts.length > 0) {
+      setOptionPickerMeal({ ...meal, preparationOptions: activeOpts });
       return;
     }
     updateQty(meal.id, 1);

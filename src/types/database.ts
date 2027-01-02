@@ -407,6 +407,8 @@ export interface AppDatabase {
   deliveryOrders?: DeliveryOrder[];
   driverSettlements?: DriverSettlement[];
   preparationTypes?: string[];
+  hiddenPreparationTypes?: string[];
+  categoryPreparationTypes?: Record<string, string[]>;
   preparationImages?: Record<string, string[]>;
   packages: SubscriptionPackage[];
   staff: StaffUser[];

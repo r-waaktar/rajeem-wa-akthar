@@ -202,9 +202,13 @@ function CustomerDetailContent() {
         : undefined;
 
     const chosenMeal = db.meals.find((m) => m.id === mealId);
+    const hiddenPreps = db.hiddenPreparationTypes ?? [];
+    const activeMealOpts = (chosenMeal?.preparationOptions ?? []).filter(
+      (opt) => !hiddenPreps.includes(opt)
+    );
     const resolvedOption =
-      chosenMeal?.preparationOptions && chosenMeal.preparationOptions.length > 0
-        ? mealSelectedOption || chosenMeal.preparationOptions[0]
+      activeMealOpts.length > 0
+        ? mealSelectedOption || activeMealOpts[0]
         : undefined;
 
     const res = recordMealSelection(
@@ -454,17 +458,23 @@ function CustomerDetailContent() {
                 </div>
               )}
 
-              {m?.preparationOptions && m.preparationOptions.length > 0 && (
+              {(() => {
+                const hiddenPreps = db.hiddenPreparationTypes ?? [];
+                const activeOpts = (m?.preparationOptions ?? []).filter(
+                  (opt) => !hiddenPreps.includes(opt)
+                );
+                if (activeOpts.length === 0) return null;
+                return (
                 <div className="space-y-1.5 pt-1 text-xs">
                   <label className="block font-bold text-slate-700">
                     اختر نوع / طريقة تحضير الوجبة:
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {m.preparationOptions.map((opt) => {
+                    {activeOpts.map((opt) => {
                       const activeOpt =
-                        (mealSelectedOption || m.preparationOptions?.[0]) === opt;
+                        (mealSelectedOption || activeOpts[0]) === opt;
                       const optImg =
-                        m.preparationOptionImages?.[opt]?.[0] ??
+                        m?.preparationOptionImages?.[opt]?.[0] ??
                         db.preparationImages?.[opt]?.[0];
                       return (
                         <button
@@ -490,7 +500,8 @@ function CustomerDetailContent() {
                     })}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
                 <label className="block font-bold text-slate-700">نوع الاستلام:</label>

@@ -887,6 +887,12 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     if (data.preparationTypes) {
       upsertSetting.run("preparationTypes", JSON.stringify(data.preparationTypes), now);
     }
+    if (data.hiddenPreparationTypes) {
+      upsertSetting.run("hiddenPreparationTypes", JSON.stringify(data.hiddenPreparationTypes), now);
+    }
+    if (data.categoryPreparationTypes) {
+      upsertSetting.run("categoryPreparationTypes", JSON.stringify(data.categoryPreparationTypes), now);
+    }
     if (data.preparationImages) {
       upsertSetting.run("preparationImages", JSON.stringify(data.preparationImages), now);
     }
@@ -1269,6 +1275,8 @@ export function readFullDatabase(): AppDatabase {
     themeSettings: (settingsMap.get("themeSettings") as ThemeSettings) ?? INITIAL_SEED.themeSettings,
     restaurantWhatsapp: (settingsMap.get("restaurantWhatsapp") as string) ?? INITIAL_SEED.restaurantWhatsapp,
     preparationTypes: (settingsMap.get("preparationTypes") as string[] | undefined) ?? undefined,
+    hiddenPreparationTypes: (settingsMap.get("hiddenPreparationTypes") as string[] | undefined) ?? undefined,
+    categoryPreparationTypes: (settingsMap.get("categoryPreparationTypes") as Record<string, string[]> | undefined) ?? undefined,
     preparationImages: (settingsMap.get("preparationImages") as Record<string, string[]> | undefined) ?? undefined,
     lastUpdatedAt: (settingsMap.get("lastUpdatedAt") as string) ?? new Date().toISOString(),
   };

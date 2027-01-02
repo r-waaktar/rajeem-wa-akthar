@@ -31,10 +31,24 @@ export default function CatalogManagementPage() {
     addPreparationType,
     updatePreparationType,
     deletePreparationType,
+    togglePreparationTypeActive,
+    setPreparationTypeCategory,
   } = useStore();
 
   const prepTypes = db.preparationTypes ?? DEFAULT_PREPARATION_TYPES;
+  const hiddenPrepSet = new Set(db.hiddenPreparationTypes ?? []);
+  const prepCategoryMap = new Map<string, string>();
+  for (const [cid, list] of Object.entries(db.categoryPreparationTypes ?? {})) {
+    for (const item of list) prepCategoryMap.set(item, cid);
+  }
+  const getVisiblePrepsForCategory = (catId: string) =>
+    prepTypes.filter(
+      (pt) =>
+        !hiddenPrepSet.has(pt) &&
+        (!prepCategoryMap.has(pt) || prepCategoryMap.get(pt) === catId)
+    );
   const [newPrepTypeInput, setNewPrepTypeInput] = useState("");
+  const [newPrepCategoryId, setNewPrepCategoryId] = useState("");
   const [editingPrepType, setEditingPrepType] = useState<string | null>(null);
   const [editingPrepTypeValue, setEditingPrepTypeValue] = useState("");
 
@@ -259,26 +273,41 @@ export default function CatalogManagementPage() {
             })}
           </div>
 
-          {/* Preparation Types Management (Add / Edit / Delete) */}
+          {/* Preparation Types Management (Add / Edit / Hide / Delete + Category Link) */}
           <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
             <div className="font-bold text-slate-900 text-sm">
               أنواع / طرق التحضير (اختياري)
             </div>
             <p className="text-[11px] text-slate-500">
-              أضف وعدّل واحذف طرق التحضير (مثل: مسلوق، محمر، مشوي، مقلي) لتظهر عند إضافة أو تعديل الوجبات.
+              أضف وعدّل وأخفِ طرق التحضير واربطها بالتصنيف المناسب لتظهر تلقائياً عند اختيار التصنيف.
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={newPrepTypeInput}
                 onChange={(e) => setNewPrepTypeInput(e.target.value)}
                 placeholder="نوع تحضير جديد..."
-                className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="flex-1 min-w-[140px] px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
+              <select
+                value={newPrepCategoryId}
+                onChange={(e) => setNewPrepCategoryId(e.target.value)}
+                className="px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white font-semibold"
+              >
+                <option value="">كل التصنيفات</option>
+                {db.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={() => {
-                  const res = addPreparationType(newPrepTypeInput);
+                  const res = addPreparationType(
+                    newPrepTypeInput,
+                    newPrepCategoryId || undefined
+                  );
                   if (!res.ok) showMsg("err", res.error ?? "تعذرت الإضافة");
                   else {
                     setNewPrepTypeInput("");
@@ -295,10 +324,16 @@ export default function CatalogManagementPage() {
             <div className="space-y-1.5">
               {prepTypes.map((pt) => {
                 const isEd = editingPrepType === pt;
+                const isHidden = hiddenPrepSet.has(pt);
+                const linkedCatId = prepCategoryMap.get(pt) ?? "";
                 return (
                   <div
                     key={pt}
-                    className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-100 bg-slate-50/70 text-xs"
+                    className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border text-xs ${
+                      isHidden
+                        ? "border-slate-200 bg-slate-100/70 opacity-70"
+                        : "border-slate-100 bg-slate-50/70"
+                    }`}
                   >
                     {isEd ? (
                       <div className="flex items-center gap-1.5 flex-1">
@@ -334,8 +369,44 @@ export default function CatalogManagementPage() {
                       </div>
                     ) : (
                       <>
-                        <span className="font-bold text-slate-800">{pt}</span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-bold ${
+                              isHidden ? "text-slate-400 line-through" : "text-slate-800"
+                            }`}
+                          >
+                            {pt}
+                          </span>
+                          {isHidden && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-bold">
+                              غير متوفر (مخفي)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={linkedCatId}
+                            onChange={(e) => setPreparationTypeCategory(pt, e.target.value)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                          >
+                            <option value="">كل التصنيفات</option>
+                            {db.categories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => togglePreparationTypeActive(pt)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                              isHidden
+                                ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                : "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                            }`}
+                          >
+                            {isHidden ? "إظهار" : "إخفاء"}
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -495,7 +566,7 @@ export default function CatalogManagementPage() {
                 نوع الوجبة / طرق التحضير المتاحة للعميل والموظف (اختياري — مثال: مسلوق، محمر، مشوي، مقلي)
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {prepTypes.map((opt) => {
+                {getVisiblePrepsForCategory(selectedCategoryId || db.categories[0]?.id || "").map((opt) => {
                   const checked = newMealOptions.includes(opt);
                   return (
                     <button
@@ -723,7 +794,7 @@ export default function CatalogManagementPage() {
                           أنواع / طرق التحضير (اختياري):
                         </div>
                         <div className="flex flex-wrap gap-1">
-                          {prepTypes.map((opt) => {
+                          {getVisiblePrepsForCategory(editMealForm.categoryId).map((opt) => {
                             const checked =
                               editMealForm.preparationOptions.includes(opt);
                             return (
@@ -1049,26 +1120,41 @@ export default function CatalogManagementPage() {
             );
           })()}
 
-          {/* Preparation Types Management (Add / Edit / Delete) */}
+          {/* Preparation Types Management (Add / Edit / Hide / Delete + Category Link) */}
           <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
             <div className="font-bold text-slate-900 text-sm">
               أنواع / طرق التحضير (اختياري)
             </div>
             <p className="text-[11px] text-slate-500">
-              أضف وعدّل واحذف طرق التحضير (مثل: مسلوق، محمر، مشوي، مقلي) لتظهر عند إضافة أو تعديل الوجبات.
+              أضف وعدّل وأخفِ طرق التحضير واربطها بالتصنيف المناسب لتظهر تلقائياً عند اختيار التصنيف.
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={newPrepTypeInput}
                 onChange={(e) => setNewPrepTypeInput(e.target.value)}
                 placeholder="نوع تحضير جديد..."
-                className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="flex-1 min-w-[140px] px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
+              <select
+                value={newPrepCategoryId}
+                onChange={(e) => setNewPrepCategoryId(e.target.value)}
+                className="px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white font-semibold"
+              >
+                <option value="">كل التصنيفات</option>
+                {db.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={() => {
-                  const res = addPreparationType(newPrepTypeInput);
+                  const res = addPreparationType(
+                    newPrepTypeInput,
+                    newPrepCategoryId || undefined
+                  );
                   if (!res.ok) showMsg("err", res.error ?? "تعذرت الإضافة");
                   else {
                     setNewPrepTypeInput("");
@@ -1085,10 +1171,16 @@ export default function CatalogManagementPage() {
             <div className="space-y-1.5">
               {prepTypes.map((pt) => {
                 const isEd = editingPrepType === pt;
+                const isHidden = hiddenPrepSet.has(pt);
+                const linkedCatId = prepCategoryMap.get(pt) ?? "";
                 return (
                   <div
                     key={pt}
-                    className="flex items-center justify-between gap-2 p-2 rounded-xl border border-slate-100 bg-slate-50/70 text-xs"
+                    className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border text-xs ${
+                      isHidden
+                        ? "border-slate-200 bg-slate-100/70 opacity-70"
+                        : "border-slate-100 bg-slate-50/70"
+                    }`}
                   >
                     {isEd ? (
                       <div className="flex items-center gap-1.5 flex-1">
@@ -1124,8 +1216,44 @@ export default function CatalogManagementPage() {
                       </div>
                     ) : (
                       <>
-                        <span className="font-bold text-slate-800">{pt}</span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-bold ${
+                              isHidden ? "text-slate-400 line-through" : "text-slate-800"
+                            }`}
+                          >
+                            {pt}
+                          </span>
+                          {isHidden && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-bold">
+                              غير متوفر (مخفي)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={linkedCatId}
+                            onChange={(e) => setPreparationTypeCategory(pt, e.target.value)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700"
+                          >
+                            <option value="">كل التصنيفات</option>
+                            {db.categories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => togglePreparationTypeActive(pt)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                              isHidden
+                                ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                : "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                            }`}
+                          >
+                            {isHidden ? "إظهار" : "إخفاء"}
+                          </button>
                           <button
                             type="button"
                             onClick={() => {

@@ -228,9 +228,11 @@ interface StoreContextValue {
   deleteMeal: (id: string) => ActionResult;
 
   // Preparation Types (أنواع / طرق التحضير)
-  addPreparationType: (name: string) => ActionResult;
+  addPreparationType: (name: string, categoryId?: string) => ActionResult;
   updatePreparationType: (oldName: string, newName: string) => ActionResult;
   deletePreparationType: (name: string) => ActionResult;
+  togglePreparationTypeActive: (name: string) => void;
+  setPreparationTypeCategory: (prepName: string, categoryId: string) => void;
   addPreparationImage: (prepName: string, imageUrl: string) => void;
   replacePreparationImage: (prepName: string, index: number, imageUrl: string) => void;
   removePreparationImage: (prepName: string, index: number) => void;
@@ -1108,17 +1110,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addPreparationType = useCallback(
-    (rawName: string): ActionResult => {
+    (rawName: string, categoryId?: string): ActionResult => {
       const name = rawName.trim();
       if (!name) return { ok: false, error: "يرجى إدخال اسم نوع التحضير." };
       const current = db.preparationTypes ?? DEFAULT_PREPARATION_TYPES;
       if (current.includes(name)) {
         return { ok: false, error: "هذا النوع موجود بالفعل." };
       }
-      commitDb((prev) => ({
-        ...prev,
-        preparationTypes: [...(prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES), name],
-      }));
+      commitDb((prev) => {
+        const nextCatMap = { ...(prev.categoryPreparationTypes ?? {}) };
+        if (categoryId) {
+          const existingList = nextCatMap[categoryId] ?? [];
+          if (!existingList.includes(name)) {
+            nextCatMap[categoryId] = [...existingList, name];
+          }
+        }
+        return {
+          ...prev,
+          preparationTypes: [...(prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES), name],
+          categoryPreparationTypes: nextCatMap,
+        };
+      });
       return { ok: true };
     },
     [db.preparationTypes, commitDb]
@@ -1138,11 +1150,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           nextImages[newName] = nextImages[oldName];
           delete nextImages[oldName];
         }
+        const nextHidden = (prev.hiddenPreparationTypes ?? []).map((h) =>
+          h === oldName ? newName : h
+        );
+        const nextCatMap: Record<string, string[]> = {};
+        for (const [cid, list] of Object.entries(prev.categoryPreparationTypes ?? {})) {
+          nextCatMap[cid] = list.map((item) => (item === oldName ? newName : item));
+        }
         return {
           ...prev,
           preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).map((t) =>
             t === oldName ? newName : t
           ),
+          hiddenPreparationTypes: nextHidden,
+          categoryPreparationTypes: nextCatMap,
           preparationImages: nextImages,
           meals: prev.meals.map((m) =>
             m.preparationOptions?.includes(oldName)
@@ -1166,11 +1187,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       commitDb((prev) => {
         const nextImages = { ...(prev.preparationImages ?? {}) };
         delete nextImages[name];
+        const nextCatMap: Record<string, string[]> = {};
+        for (const [cid, list] of Object.entries(prev.categoryPreparationTypes ?? {})) {
+          nextCatMap[cid] = list.filter((item) => item !== name);
+        }
         return {
           ...prev,
           preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).filter(
             (t) => t !== name
           ),
+          hiddenPreparationTypes: (prev.hiddenPreparationTypes ?? []).filter(
+            (h) => h !== name
+          ),
+          categoryPreparationTypes: nextCatMap,
           preparationImages: nextImages,
           meals: prev.meals.map((m) =>
             m.preparationOptions?.includes(name)
@@ -1183,6 +1212,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       });
       return { ok: true };
+    },
+    [commitDb]
+  );
+
+  const togglePreparationTypeActive = useCallback(
+    (name: string) => {
+      commitDb((prev) => {
+        const hidden = prev.hiddenPreparationTypes ?? [];
+        const isHidden = hidden.includes(name);
+        return {
+          ...prev,
+          hiddenPreparationTypes: isHidden
+            ? hidden.filter((h) => h !== name)
+            : [...hidden, name],
+        };
+      });
+    },
+    [commitDb]
+  );
+
+  const setPreparationTypeCategory = useCallback(
+    (prepName: string, categoryId: string) => {
+      commitDb((prev) => {
+        const nextCatMap: Record<string, string[]> = {};
+        for (const [cid, list] of Object.entries(prev.categoryPreparationTypes ?? {})) {
+          nextCatMap[cid] = list.filter((item) => item !== prepName);
+        }
+        if (categoryId) {
+          nextCatMap[categoryId] = [...(nextCatMap[categoryId] ?? []), prepName];
+        }
+        return {
+          ...prev,
+          categoryPreparationTypes: nextCatMap,
+        };
+      });
     },
     [commitDb]
   );
@@ -3345,6 +3409,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     addPreparationType,
     updatePreparationType,
     deletePreparationType,
+    togglePreparationTypeActive,
+    setPreparationTypeCategory,
     addPreparationImage,
     replacePreparationImage,
     removePreparationImage,

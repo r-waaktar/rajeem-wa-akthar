@@ -235,12 +235,16 @@ export default function CustomerPortalPage() {
   const handleRequestMeal = async (mealId: string, chosenOption?: string) => {
     if (!activeSub || !loggedCustomer) return;
     const meal = db.meals.find((m) => m.id === mealId);
-    if (!chosenOption && meal?.preparationOptions && meal.preparationOptions.length > 0) {
+    const hiddenPreps = db.hiddenPreparationTypes ?? [];
+    const activeOptions = (meal?.preparationOptions ?? []).filter(
+      (opt) => !hiddenPreps.includes(opt)
+    );
+    if (!chosenOption && activeOptions.length > 0) {
       setMealOptionTarget({
         mealId,
-        mealName: meal.name,
-        options: meal.preparationOptions,
-        selected: meal.preparationOptions[0],
+        mealName: meal?.name ?? "وجبة",
+        options: activeOptions,
+        selected: activeOptions[0],
       });
       return;
     }
