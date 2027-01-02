@@ -29,9 +29,10 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useLang, LangToggleButton } from "@/lib/i18n";
-import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS } from "@/types/database";
+import { PAYMENT_METHOD_LABELS, PaymentMethod, ROLE_LABELS, TaxInvoice } from "@/types/database";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { AccessibleModal } from "@/components/AccessibleModal";
+import { TaxInvoiceModal } from "@/components/TaxInvoiceModal";
 
 interface NavItem {
   href: string;
@@ -268,6 +269,7 @@ export function AdminShell({
   const [resetPassword, setResetPassword] = useState("");
   const [resetPasswordError, setResetPasswordError] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
+  const [approvedMealInvoice, setApprovedMealInvoice] = useState<TaxInvoice | null>(null);
 
   const handleResetTriggerClick = () => {
     if (resetUnlocked) {
@@ -654,18 +656,37 @@ export function AdminShell({
                 {pendingRequests.map((req) => {
                   const customer = db.customers.find((c) => c.id === req.customerId);
                   const meal = db.meals.find((m) => m.id === req.mealId);
+                  const reqImg =
+                    (req.selectedOption
+                      ? meal?.preparationOptionImages?.[req.selectedOption]?.[0] ??
+                        db.preparationImages?.[req.selectedOption]?.[0]
+                      : undefined) ?? meal?.imageUrl;
                   return (
                     <div
                       key={req.id}
                       className="bg-white border border-amber-200 rounded-xl p-3 flex items-center justify-between gap-3 shadow-sm"
                     >
-                      <div className="text-xs">
-                        <div className="font-extrabold text-slate-900">
-                          {customer?.fullName ?? "عميل"} — {meal?.name ?? "وجبة"} (×{req.quantity})
-                        </div>
-                        <div className="text-slate-500 mt-0.5">
-                          {new Date(req.requestedAt).toLocaleTimeString("ar-SA")} • لن تُخصم إلا بعد
-                          الموافقة
+                      <div className="flex items-center gap-3 min-w-0">
+                        {reqImg && (
+                          <img
+                            src={reqImg}
+                            alt={req.selectedOption ?? meal?.name ?? "وجبة"}
+                            className="w-12 h-12 rounded-xl object-cover border border-amber-200 shrink-0 bg-slate-50"
+                          />
+                        )}
+                        <div className="text-xs min-w-0">
+                          <div className="font-extrabold text-slate-900">
+                            {customer?.fullName ?? "عميل"} — {meal?.name ?? "وجبة"} (×{req.quantity})
+                          </div>
+                          {req.selectedOption && (
+                            <div className="mt-1 inline-block px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                              نوع التحضير: {req.selectedOption}
+                            </div>
+                          )}
+                          <div className="text-slate-500 mt-0.5">
+                            {new Date(req.requestedAt).toLocaleTimeString("ar-SA")} • لن تُخصم إلا بعد
+                            الموافقة
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -674,7 +695,10 @@ export function AdminShell({
                           onClick={() => {
                             const res = approveMealRequest(req.id);
                             if (!res.ok) setRequestFeedback(res.error ?? "تعذرت الموافقة");
-                            else setRequestFeedback(null);
+                            else {
+                              setRequestFeedback(null);
+                              if (res.data) setApprovedMealInvoice(res.data);
+                            }
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
                         >
@@ -713,6 +737,14 @@ export function AdminShell({
       </div>
 
       <MobileBottomNav mode="admin" />
+
+      {approvedMealInvoice && (
+        <TaxInvoiceModal
+          invoice={approvedMealInvoice}
+          businessAddress={db.businessProfile.address}
+          onClose={() => setApprovedMealInvoice(null)}
+        />
+      )}
 
       <AccessibleModal
         open={resetModalOpen}

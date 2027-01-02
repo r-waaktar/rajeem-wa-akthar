@@ -406,7 +406,7 @@ interface StoreContextValue {
     };
   }) => Promise<ActionResult>;
   requestMealSelection: (subscriptionId: string, customerId: string, mealId: string, quantity?: number, selectedOption?: string) => Promise<ActionResult<MealRequest>>;
-  approveMealRequest: (requestId: string) => ActionResult;
+  approveMealRequest: (requestId: string) => ActionResult<TaxInvoice>;
   rejectMealRequest: (requestId: string) => ActionResult;
 
   // Staff & Settings
@@ -2256,7 +2256,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const approveMealRequest = useCallback(
-    (requestId: string): ActionResult => {
+    (requestId: string): ActionResult<TaxInvoice> => {
       const req = db.mealRequests.find((r) => r.id === requestId && r.status === "pending");
       if (!req) return { ok: false, error: "الطلب غير موجود أو تمت معالجته بالفعل." };
 
@@ -2273,16 +2273,60 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const nowIso = new Date().toISOString();
+      const optionLabel = req.selectedOption?.trim();
+      const fullMealLabel = optionLabel ? `${mealName} (${optionLabel})` : mealName;
+      const customer = db.customers.find((c) => c.id === req.customerId);
+
       const selection: MealSelection = {
         id: makeId("sel"),
         subscriptionId: req.subscriptionId,
         mealId: req.mealId,
         quantity: req.quantity,
         actionType: "issue",
-        selectedOption: req.selectedOption,
-        selectedAt: new Date().toISOString(),
+        selectedOption: optionLabel,
+        selectedAt: nowIso,
         recordedBy: `موافقة ${activeStaff.fullName}`,
-        notes: req.selectedOption ? `النوع: ${req.selectedOption}` : undefined,
+        notes: optionLabel ? `نوع التحضير: ${optionLabel}` : undefined,
+      };
+
+      const invoice: TaxInvoice = {
+        id: makeId("inv"),
+        invoiceNumber: nextSequentialNumber(
+          "INV",
+          db.taxInvoices.map((i) => i.invoiceNumber)
+        ),
+        saleType: "subscription",
+        subscriptionId: req.subscriptionId,
+        customerId: req.customerId,
+        customerName: customer?.fullName ?? "مشترك",
+        customerPhone: customer?.phone ?? "",
+        packageName: `صرف وجبة اشتراك: ${fullMealLabel}`,
+        items: [
+          {
+            mealId: req.mealId,
+            mealName: fullMealLabel,
+            quantity: req.quantity,
+            unitPrice: 0,
+          },
+        ],
+        subtotal: 0,
+        vatAmount: 0,
+        totalAmount: 0,
+        paidAmount: 0,
+        remainingAmount: 0,
+        paymentStatus: "paid",
+        sellerName: db.businessProfile.sellerName,
+        vatNumber: db.businessProfile.vatNumber,
+        zatcaQrBase64: buildZatcaQrTlvBase64({
+          sellerName: db.businessProfile.sellerName,
+          vatNumber: db.businessProfile.vatNumber,
+          timestampIso: nowIso,
+          totalWithVat: 0,
+          vatAmount: 0,
+        }),
+        issuedAt: nowIso,
+        issuedBy: activeStaff.fullName,
       };
 
       commitDb((prev) => ({
@@ -2291,21 +2335,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           q.id === quota.id ? { ...q, usedCount: q.usedCount + req.quantity } : q
         ),
         selections: [selection, ...prev.selections],
+        taxInvoices: [invoice, ...prev.taxInvoices],
         mealRequests: prev.mealRequests.map((r) =>
           r.id === requestId
             ? {
                 ...r,
                 status: "approved",
-                resolvedAt: new Date().toISOString(),
+                resolvedAt: nowIso,
                 resolvedBy: activeStaff.fullName,
               }
             : r
         ),
       }));
 
-      return { ok: true };
+      return { ok: true, data: invoice };
     },
-    [db.mealRequests, db.quotas, db.meals, activeStaff.fullName, commitDb]
+    [
+      db.mealRequests,
+      db.quotas,
+      db.meals,
+      db.customers,
+      db.taxInvoices,
+      db.businessProfile,
+      activeStaff.fullName,
+      commitDb,
+    ]
   );
 
   const rejectMealRequest = useCallback(

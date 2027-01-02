@@ -405,6 +405,7 @@ function initializeSchema(db: DatabaseSync): void {
     "ALTER TABLE promotions ADD COLUMN coupon_code TEXT",
     "ALTER TABLE renewal_requests ADD COLUMN extra_data TEXT",
     "ALTER TABLE delivery_orders ADD COLUMN extra_data TEXT",
+    "ALTER TABLE meal_requests ADD COLUMN selected_option TEXT",
   ];
   for (const sql of migrations) {
     try {
@@ -625,7 +626,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     }
 
     const insertMealReq = db.prepare(
-      "INSERT INTO meal_requests (id, subscription_id, customer_id, meal_id, quantity, status, requested_at, resolved_at, resolved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO meal_requests (id, subscription_id, customer_id, meal_id, quantity, selected_option, status, requested_at, resolved_at, resolved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     for (const mr of data.mealRequests ?? []) {
       insertMealReq.run(
@@ -634,6 +635,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         mr.customerId,
         mr.mealId,
         mr.quantity ?? 1,
+        mr.selectedOption ?? null,
         mr.status,
         mr.requestedAt ?? "",
         mr.resolvedAt ?? null,
@@ -1029,6 +1031,7 @@ export function readFullDatabase(): AppDatabase {
     customerId: String(r.customer_id),
     mealId: String(r.meal_id),
     quantity: Number(r.quantity),
+    selectedOption: r.selected_option ? String(r.selected_option) : undefined,
     status: String(r.status) as MealRequest["status"],
     requestedAt: String(r.requested_at),
     resolvedAt: r.resolved_at ? String(r.resolved_at) : undefined,
