@@ -41,6 +41,8 @@ export default function CatalogManagementPage() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState("");
+  const [mealSearch, setMealSearch] = useState("");
+  const [mealViewMode, setMealViewMode] = useState<"all" | "by_category">("all");
   const [confirmDeleteMeal, setConfirmDeleteMeal] = useState<{
     id: string;
     name: string;
@@ -582,374 +584,462 @@ export default function CatalogManagementPage() {
             </div>
           </form>
 
-          {/* Meals Grouped by Category */}
-          <div className="space-y-4">
-            {db.categories.map((cat) => {
-              const catMeals = db.meals.filter((m) => m.categoryId === cat.id);
+          {/* Meals List Header: Search + All / By Category Toggle */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMealViewMode("all")}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                  mealViewMode === "all"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                جميع الوجبات ({db.meals.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMealViewMode("by_category")}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                  mealViewMode === "by_category"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                حسب التصنيف
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={mealSearch}
+              onChange={(e) => setMealSearch(e.target.value)}
+              placeholder="ابحث عن وجبة للتعديل أو الحذف..."
+              className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          {/* Meals List */}
+          {(() => {
+            const q = mealSearch.trim().toLowerCase();
+            const sortedMeals = [...db.meals]
+              .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+              .filter((m) => !q || m.name.toLowerCase().includes(q));
+
+            const catIds = new Set(db.categories.map((c) => c.id));
+            const orphanMeals = sortedMeals.filter((m) => !catIds.has(m.categoryId));
+
+            const renderMealCard = (meal: (typeof db.meals)[number]) => {
+              const isEditing = editingMealId === meal.id;
+              const catName =
+                db.categories.find((c) => c.id === meal.categoryId)?.name ?? "بدون تصنيف";
+
               return (
                 <div
-                  key={cat.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5"
+                  key={meal.id}
+                  className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-all ${
+                    meal.isActive
+                      ? "border-slate-200 bg-white shadow-xs hover:shadow-md hover:border-emerald-200"
+                      : "border-slate-200 bg-slate-50/70 opacity-75"
+                  }`}
                 >
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-bold text-slate-900">{cat.name}</h3>
-                    <span className="text-xs font-semibold text-slate-500">
-                      {catMeals.length} وجبة
-                    </span>
-                  </div>
-
-                  {catMeals.length === 0 ? (
-                    <p className="text-xs text-slate-400">لا توجد وجبات في هذا التصنيف حالياً.</p>
+                  {isEditing ? (
+                    <div className="p-4 space-y-3">
+                      <div className="text-xs font-extrabold text-emerald-800">
+                        تعديل بيانات الصنف
+                      </div>
+                      <input
+                        type="text"
+                        value={editMealForm.name}
+                        onChange={(e) =>
+                          setEditMealForm((f) => ({ ...f, name: e.target.value }))
+                        }
+                        placeholder="اسم الصنف"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                            الوزن (جم)
+                          </label>
+                          <input
+                            type="number"
+                            value={editMealForm.weight}
+                            onChange={(e) =>
+                              setEditMealForm((f) => ({
+                                ...f,
+                                weight: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-0.5">
+                            السعر المباشر (ر.س)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            value={editMealForm.directPrice}
+                            onChange={(e) =>
+                              setEditMealForm((f) => ({
+                                ...f,
+                                directPrice: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-sm font-bold"
+                          />
+                        </div>
+                      </div>
+                      <select
+                        value={editMealForm.categoryId}
+                        onChange={(e) =>
+                          setEditMealForm((f) => ({
+                            ...f,
+                            categoryId: e.target.value,
+                          }))
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        {db.categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={editMealForm.description}
+                        onChange={(e) =>
+                          setEditMealForm((f) => ({
+                            ...f,
+                            description: e.target.value,
+                          }))
+                        }
+                        placeholder="وصف الصنف (اختياري)"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs"
+                      />
+                      <ImageUploadField
+                        label="صورة الصنف"
+                        value={editMealForm.imageUrl}
+                        onChange={(val) =>
+                          setEditMealForm((f) => ({ ...f, imageUrl: val }))
+                        }
+                      />
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2 text-xs">
+                        <div className="font-bold text-slate-700">
+                          أنواع / طرق التحضير (اختياري):
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {prepTypes.map((opt) => {
+                            const checked =
+                              editMealForm.preparationOptions.includes(opt);
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() =>
+                                  setEditMealForm((f) => ({
+                                    ...f,
+                                    preparationOptions: checked
+                                      ? f.preparationOptions.filter((x) => x !== opt)
+                                      : [...f.preparationOptions, opt],
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                  checked
+                                    ? "bg-emerald-600 text-white border-emerald-600"
+                                    : "bg-white text-slate-700 border-slate-200"
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={editOptionInput}
+                            onChange={(e) => setEditOptionInput(e.target.value)}
+                            placeholder="نوع مخصص..."
+                            className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const v = editOptionInput.trim();
+                              if (!v) return;
+                              setEditMealForm((f) => ({
+                                ...f,
+                                preparationOptions: f.preparationOptions.includes(v)
+                                  ? f.preparationOptions
+                                  : [...f.preparationOptions, v],
+                              }));
+                              setEditOptionInput("");
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                          >
+                            +
+                          </button>
+                        </div>
+                        {editMealForm.preparationOptions.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {editMealForm.preparationOptions.map((opt) => (
+                              <span
+                                key={opt}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold"
+                              >
+                                {opt}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditMealForm((f) => ({
+                                      ...f,
+                                      preparationOptions:
+                                        f.preparationOptions.filter((x) => x !== opt),
+                                    }))
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateMeal(meal.id, {
+                              name: editMealForm.name.trim() || meal.name,
+                              defaultWeightGrams: editMealForm.weight,
+                              directPrice: editMealForm.directPrice,
+                              categoryId: editMealForm.categoryId,
+                              description: editMealForm.description.trim() || undefined,
+                              imageUrl: editMealForm.imageUrl || undefined,
+                              preparationOptions: editMealForm.preparationOptions,
+                            });
+                            setEditingMealId(null);
+                            showMsg("ok", "تم تحديث بيانات الصنف وحفظ الصورة بنجاح.");
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                        >
+                          حفظ التعديلات
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingMealId(null)}
+                          className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </div>
                   ) : (
-                    <div className="grid sm:grid-cols-2 gap-4">
-                      {catMeals.map((meal) => {
-                        const isEditing = editingMealId === meal.id;
-
-                        return (
-                          <div
-                            key={meal.id}
-                            className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-all ${
+                    <>
+                      <div>
+                        <div className="relative h-36 bg-gradient-to-br from-emerald-50 via-teal-50 to-amber-50 border-b border-slate-100 overflow-hidden">
+                          {meal.imageUrl ? (
+                            <img
+                              src={meal.imageUrl}
+                              alt={meal.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-emerald-700/40">
+                              <UtensilsCrossed className="w-9 h-9 mb-1" />
+                              <span className="text-[11px] font-semibold">بدون صورة</span>
+                            </div>
+                          )}
+                          <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                            <span className="px-2.5 py-1 rounded-full bg-white/95 backdrop-blur-xs text-emerald-800 text-xs font-extrabold shadow-xs">
+                              {meal.directPrice ?? 35} ر.س
+                            </span>
+                            <span className="px-2.5 py-1 rounded-full bg-slate-900/80 text-white text-[11px] font-bold">
+                              {meal.defaultWeightGrams} جم
+                            </span>
+                          </div>
+                          <span
+                            className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                               meal.isActive
-                                ? "border-slate-200 bg-white shadow-xs hover:shadow-md hover:border-emerald-200"
-                                : "border-slate-200 bg-slate-50/70 opacity-75"
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-600 text-white"
                             }`}
                           >
-                            {isEditing ? (
-                              <div className="p-4 space-y-3">
-                                <div className="text-xs font-extrabold text-emerald-800">
-                                  تعديل بيانات الصنف
-                                </div>
-                                <input
-                                  type="text"
-                                  value={editMealForm.name}
-                                  onChange={(e) =>
-                                    setEditMealForm((f) => ({ ...f, name: e.target.value }))
-                                  }
-                                  placeholder="اسم الصنف"
-                                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
-                                />
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div>
-                                    <label className="block text-[11px] text-slate-500 mb-0.5">
-                                      الوزن (جم)
-                                    </label>
-                                    <input
-                                      type="number"
-                                      value={editMealForm.weight}
-                                      onChange={(e) =>
-                                        setEditMealForm((f) => ({
-                                          ...f,
-                                          weight: Number(e.target.value),
-                                        }))
-                                      }
-                                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-sm"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[11px] text-slate-500 mb-0.5">
-                                      السعر المباشر (ر.س)
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step="0.5"
-                                      value={editMealForm.directPrice}
-                                      onChange={(e) =>
-                                        setEditMealForm((f) => ({
-                                          ...f,
-                                          directPrice: Number(e.target.value),
-                                        }))
-                                      }
-                                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 text-sm font-bold"
-                                    />
-                                  </div>
-                                </div>
-                                <select
-                                  value={editMealForm.categoryId}
-                                  onChange={(e) =>
-                                    setEditMealForm((f) => ({
-                                      ...f,
-                                      categoryId: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                                >
-                                  {db.categories.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      {c.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <input
-                                  type="text"
-                                  value={editMealForm.description}
-                                  onChange={(e) =>
-                                    setEditMealForm((f) => ({
-                                      ...f,
-                                      description: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="وصف الصنف (اختياري)"
-                                  className="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs"
-                                />
-                                <ImageUploadField
-                                  label="صورة الصنف"
-                                  value={editMealForm.imageUrl}
-                                  onChange={(val) =>
-                                    setEditMealForm((f) => ({ ...f, imageUrl: val }))
-                                  }
-                                />
-                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2 text-xs">
-                                  <div className="font-bold text-slate-700">
-                                    أنواع / طرق التحضير (اختياري):
-                                  </div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {prepTypes.map((opt) => {
-                                      const checked =
-                                        editMealForm.preparationOptions.includes(opt);
-                                      return (
-                                        <button
-                                          key={opt}
-                                          type="button"
-                                          onClick={() =>
-                                            setEditMealForm((f) => ({
-                                              ...f,
-                                              preparationOptions: checked
-                                                ? f.preparationOptions.filter((x) => x !== opt)
-                                                : [...f.preparationOptions, opt],
-                                            }))
-                                          }
-                                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
-                                            checked
-                                              ? "bg-emerald-600 text-white border-emerald-600"
-                                              : "bg-white text-slate-700 border-slate-200"
-                                          }`}
-                                        >
-                                          {opt}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                  <div className="flex gap-1.5">
-                                    <input
-                                      type="text"
-                                      value={editOptionInput}
-                                      onChange={(e) => setEditOptionInput(e.target.value)}
-                                      placeholder="نوع مخصص..."
-                                      className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const v = editOptionInput.trim();
-                                        if (!v) return;
-                                        setEditMealForm((f) => ({
-                                          ...f,
-                                          preparationOptions: f.preparationOptions.includes(v)
-                                            ? f.preparationOptions
-                                            : [...f.preparationOptions, v],
-                                        }));
-                                        setEditOptionInput("");
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
-                                    >
-                                      +
-                                    </button>
-                                  </div>
-                                  {editMealForm.preparationOptions.length > 0 && (
-                                    <div className="flex flex-wrap gap-1">
-                                      {editMealForm.preparationOptions.map((opt) => (
-                                        <span
-                                          key={opt}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold"
-                                        >
-                                          {opt}
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setEditMealForm((f) => ({
-                                                ...f,
-                                                preparationOptions:
-                                                  f.preparationOptions.filter((x) => x !== opt),
-                                              }))
-                                            }
-                                          >
-                                            ×
-                                          </button>
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="flex gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      updateMeal(meal.id, {
-                                        name: editMealForm.name.trim() || meal.name,
-                                        defaultWeightGrams: editMealForm.weight,
-                                        directPrice: editMealForm.directPrice,
-                                        categoryId: editMealForm.categoryId,
-                                        description: editMealForm.description.trim() || undefined,
-                                        imageUrl: editMealForm.imageUrl || undefined,
-                                        preparationOptions: editMealForm.preparationOptions,
-                                      });
-                                      setEditingMealId(null);
-                                      showMsg("ok", "تم تحديث بيانات الصنف وحفظ الصورة بنجاح.");
-                                    }}
-                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                                  >
-                                    حفظ التعديلات
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingMealId(null)}
-                                    className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
-                                  >
-                                    إلغاء
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <>
-                                <div>
-                                  {/* Card Image Header */}
-                                  <div className="relative h-36 bg-gradient-to-br from-emerald-50 via-teal-50 to-amber-50 border-b border-slate-100 overflow-hidden">
-                                    {meal.imageUrl ? (
-                                      <img
-                                        src={meal.imageUrl}
-                                        alt={meal.name}
-                                        className="w-full h-full object-cover"
-                                      />
-                                    ) : (
-                                      <div className="w-full h-full flex flex-col items-center justify-center text-emerald-700/40">
-                                        <UtensilsCrossed className="w-9 h-9 mb-1" />
-                                        <span className="text-[11px] font-semibold">بدون صورة</span>
-                                      </div>
-                                    )}
-                                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                                      <span className="px-2.5 py-1 rounded-full bg-white/95 backdrop-blur-xs text-emerald-800 text-xs font-extrabold shadow-xs">
-                                        {meal.directPrice ?? 35} ر.س
-                                      </span>
-                                      <span className="px-2.5 py-1 rounded-full bg-slate-900/80 text-white text-[11px] font-bold">
-                                        {meal.defaultWeightGrams} جم
-                                      </span>
-                                    </div>
-                                    <span
-                                      className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                        meal.isActive
-                                          ? "bg-emerald-600 text-white"
-                                          : "bg-slate-600 text-white"
-                                      }`}
-                                    >
-                                      {meal.isActive ? "مفعلة" : "مخفية"}
-                                    </span>
-                                  </div>
+                            {meal.isActive ? "مفعلة" : "مخفية"}
+                          </span>
+                          <span className="absolute bottom-2 right-2.5 px-2.5 py-0.5 rounded-full bg-slate-900/75 text-white text-[10px] font-bold">
+                            {catName}
+                          </span>
+                        </div>
 
-                                  {/* Card Body */}
-                                  <div className="p-4 space-y-2">
-                                    <h4
-                                      className={`font-extrabold text-base ${
-                                        meal.isActive
-                                          ? "text-slate-900"
-                                          : "text-slate-400 line-through"
-                                      }`}
-                                    >
-                                      {meal.name}
-                                    </h4>
-                                    {meal.description && (
-                                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
-                                        {meal.description}
-                                      </p>
-                                    )}
-                                    <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
-                                      {meal.calories != null && (
-                                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 font-bold">
-                                          {meal.calories} سعرة
-                                        </span>
-                                      )}
-                                      {meal.proteinGrams != null && (
-                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
-                                          بروتين {meal.proteinGrams}جم
-                                        </span>
-                                      )}
-                                      {meal.allergens && meal.allergens.length > 0 && (
-                                        <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 font-semibold">
-                                          حساسية: {meal.allergens.join("، ")}
-                                        </span>
-                                      )}
-                                      {meal.preparationOptions &&
-                                        meal.preparationOptions.length > 0 && (
-                                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                                            الأنواع: {meal.preparationOptions.join(" / ")}
-                                          </span>
-                                        )}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Card Footer Actions */}
-                                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateMeal(meal.id, { isActive: !meal.isActive })
-                                    }
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                                      meal.isActive
-                                        ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                                        : "bg-slate-200 text-slate-700 hover:bg-slate-300"
-                                    }`}
-                                  >
-                                    {meal.isActive ? "إخفاء الصنف" : "تفعيل الصنف"}
-                                  </button>
-
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingMealId(meal.id);
-                                        setEditMealForm({
-                                          name: meal.name,
-                                          weight: meal.defaultWeightGrams,
-                                          directPrice: meal.directPrice ?? 35,
-                                          categoryId: meal.categoryId,
-                                          description: meal.description ?? "",
-                                          imageUrl: meal.imageUrl ?? "",
-                                          preparationOptions: meal.preparationOptions ?? [],
-                                        });
-                                        setEditOptionInput("");
-                                      }}
-                                      aria-label={`تعديل ${meal.name}`}
-                                      className="px-3 py-1.5 text-slate-700 bg-white border border-slate-200 hover:text-emerald-700 hover:border-emerald-300 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                      تعديل
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setConfirmDeleteMeal({ id: meal.id, name: meal.name })
-                                      }
-                                      aria-label={`حذف ${meal.name}`}
-                                      className="px-3 py-1.5 text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                      حذف
-                                    </button>
-                                  </div>
-                                </div>
-                              </>
+                        <div className="p-4 space-y-2">
+                          <h4
+                            className={`font-extrabold text-base ${
+                              meal.isActive
+                                ? "text-slate-900"
+                                : "text-slate-400 line-through"
+                            }`}
+                          >
+                            {meal.name}
+                          </h4>
+                          {meal.description && (
+                            <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                              {meal.description}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                            {meal.calories != null && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 font-bold">
+                                {meal.calories} سعرة
+                              </span>
                             )}
+                            {meal.proteinGrams != null && (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                                بروتين {meal.proteinGrams}جم
+                              </span>
+                            )}
+                            {meal.allergens && meal.allergens.length > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 font-semibold">
+                                حساسية: {meal.allergens.join("، ")}
+                              </span>
+                            )}
+                            {meal.preparationOptions &&
+                              meal.preparationOptions.length > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                                  الأنواع: {meal.preparationOptions.join(" / ")}
+                                </span>
+                              )}
                           </div>
-                        );
-                      })}
+                        </div>
+                      </div>
+
+                      <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateMeal(meal.id, { isActive: !meal.isActive })
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                            meal.isActive
+                              ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                              : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                          }`}
+                        >
+                          {meal.isActive ? "إخفاء الصنف" : "تفعيل الصنف"}
+                        </button>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMealId(meal.id);
+                              setEditMealForm({
+                                name: meal.name,
+                                weight: meal.defaultWeightGrams,
+                                directPrice: meal.directPrice ?? 35,
+                                categoryId: meal.categoryId,
+                                description: meal.description ?? "",
+                                imageUrl: meal.imageUrl ?? "",
+                                preparationOptions: meal.preparationOptions ?? [],
+                              });
+                              setEditOptionInput("");
+                            }}
+                            aria-label={`تعديل ${meal.name}`}
+                            className="px-3 py-1.5 text-slate-700 bg-white border border-slate-200 hover:text-emerald-700 hover:border-emerald-300 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            تعديل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDeleteMeal({ id: meal.id, name: meal.name })
+                            }
+                            aria-label={`حذف ${meal.name}`}
+                            className="px-3 py-1.5 text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            حذف
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            };
+
+            if (mealViewMode === "all") {
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-slate-900">
+                      قائمة جميع الوجبات (الأحدث أولاً)
+                    </h3>
+                    <span className="text-xs font-semibold text-slate-500">
+                      {sortedMeals.length} وجبة
+                    </span>
+                  </div>
+                  {sortedMeals.length === 0 ? (
+                    <p className="text-xs text-slate-400">لا توجد وجبات مطابقة.</p>
+                  ) : (
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {sortedMeals.map(renderMealCard)}
                     </div>
                   )}
                 </div>
               );
-            })}
-          </div>
+            }
+
+            return (
+              <div className="space-y-4">
+                {db.categories.map((cat) => {
+                  const catMeals = sortedMeals.filter((m) => m.categoryId === cat.id);
+                  return (
+                    <div
+                      key={cat.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-5"
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <h3 className="font-bold text-slate-900">{cat.name}</h3>
+                        <span className="text-xs font-semibold text-slate-500">
+                          {catMeals.length} وجبة
+                        </span>
+                      </div>
+                      {catMeals.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          لا توجد وجبات في هذا التصنيف حالياً.
+                        </p>
+                      ) : (
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          {catMeals.map(renderMealCard)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {orphanMeals.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-amber-200 p-5">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="font-bold text-amber-900">وجبات بدون تصنيف</h3>
+                      <span className="text-xs font-semibold text-amber-700">
+                        {orphanMeals.length} وجبة
+                      </span>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {orphanMeals.map(renderMealCard)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Preparation Types Management (Add / Edit / Delete) */}
           <div className="mt-6 pt-5 border-t border-slate-200 space-y-3">
