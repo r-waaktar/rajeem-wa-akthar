@@ -1307,19 +1307,34 @@ export default function DirectSalesPosPage() {
               اختر النوع المطلوب لإضافته إلى الفاتورة:
             </p>
             <div className="grid grid-cols-2 gap-2">
-              {(optionPickerMeal.preparationOptions ?? []).map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => {
-                    updateQty(`${optionPickerMeal.id}::${opt}`, 1);
-                    setOptionPickerMeal(null);
-                  }}
-                  className="min-h-12 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-900 font-extrabold transition-colors"
-                >
-                  {opt}
-                </button>
-              ))}
+              {(optionPickerMeal.preparationOptions ?? []).map((opt) => {
+                const imgs = optionPickerMeal.preparationOptionImages?.[opt] ?? [];
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => {
+                      updateQty(`${optionPickerMeal.id}::${opt}`, 1);
+                      setOptionPickerMeal(null);
+                    }}
+                    className="min-h-12 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-900 font-extrabold transition-colors flex flex-col items-center gap-1.5"
+                  >
+                    {imgs.length > 0 && (
+                      <div className="flex items-center gap-1 flex-wrap justify-center">
+                        {imgs.slice(0, 3).map((src, i) => (
+                          <img
+                            key={i}
+                            src={src}
+                            alt={opt}
+                            className="w-12 h-12 rounded-lg object-cover border border-white/70 shadow-xs"
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <span>{opt}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

@@ -503,6 +503,7 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
         fatGrams: m.fatGrams,
         allergens: m.allergens ?? [],
         preparationOptions: m.preparationOptions ?? [],
+        preparationOptionImages: m.preparationOptionImages ?? {},
       });
       insertMeal.run(
         m.id,
@@ -884,6 +885,9 @@ function writeDatabaseToSqlite(db: DatabaseSync, data: AppDatabase): void {
     if (data.preparationTypes) {
       upsertSetting.run("preparationTypes", JSON.stringify(data.preparationTypes), now);
     }
+    if (data.preparationImages) {
+      upsertSetting.run("preparationImages", JSON.stringify(data.preparationImages), now);
+    }
     upsertSetting.run("lastUpdatedAt", JSON.stringify(now), now);
 
     db.exec("COMMIT");
@@ -927,6 +931,14 @@ export function readFullDatabase(): AppDatabase {
       preparationOptions: Array.isArray(extra.preparationOptions)
         ? extra.preparationOptions.map(String)
         : undefined,
+      preparationOptionImages:
+        extra.preparationOptionImages && typeof extra.preparationOptionImages === "object"
+          ? Object.fromEntries(
+              Object.entries(extra.preparationOptionImages as Record<string, unknown>)
+                .filter(([, v]) => Array.isArray(v))
+                .map(([k, v]) => [k, (v as unknown[]).map(String).filter(Boolean)])
+            )
+          : undefined,
       description: r.description ? String(r.description) : undefined,
       imageUrl: r.image_url ? String(r.image_url) : undefined,
       isActive: Boolean(r.is_active),
@@ -1254,6 +1266,7 @@ export function readFullDatabase(): AppDatabase {
     themeSettings: (settingsMap.get("themeSettings") as ThemeSettings) ?? INITIAL_SEED.themeSettings,
     restaurantWhatsapp: (settingsMap.get("restaurantWhatsapp") as string) ?? INITIAL_SEED.restaurantWhatsapp,
     preparationTypes: (settingsMap.get("preparationTypes") as string[] | undefined) ?? undefined,
+    preparationImages: (settingsMap.get("preparationImages") as Record<string, string[]> | undefined) ?? undefined,
     lastUpdatedAt: (settingsMap.get("lastUpdatedAt") as string) ?? new Date().toISOString(),
   };
 }

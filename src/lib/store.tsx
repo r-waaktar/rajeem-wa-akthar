@@ -199,6 +199,7 @@ interface StoreContextValue {
     fatGrams?: number;
     allergens?: string[];
     preparationOptions?: string[];
+    preparationOptionImages?: Record<string, string[]>;
     description?: string;
     imageUrl?: string;
   }) => ActionResult<Meal>;
@@ -217,6 +218,7 @@ interface StoreContextValue {
         | "fatGrams"
         | "allergens"
         | "preparationOptions"
+        | "preparationOptionImages"
         | "description"
         | "imageUrl"
         | "isActive"
@@ -229,6 +231,9 @@ interface StoreContextValue {
   addPreparationType: (name: string) => ActionResult;
   updatePreparationType: (oldName: string, newName: string) => ActionResult;
   deletePreparationType: (name: string) => ActionResult;
+  addPreparationImage: (prepName: string, imageUrl: string) => void;
+  replacePreparationImage: (prepName: string, index: number, imageUrl: string) => void;
+  removePreparationImage: (prepName: string, index: number) => void;
 
   // Customers & Subscriptions Edit (Admin)
   updateCustomerImage: (customerId: string, imageUrl?: string) => ActionResult;
@@ -1008,6 +1013,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       fatGrams?: number;
       allergens?: string[];
       preparationOptions?: string[];
+      preparationOptionImages?: Record<string, string[]>;
       description?: string;
       imageUrl?: string;
     }): ActionResult<Meal> => {
@@ -1029,6 +1035,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         fatGrams: input.fatGrams,
         allergens: input.allergens,
         preparationOptions: input.preparationOptions?.filter((o) => o.trim().length > 0),
+        preparationOptionImages: input.preparationOptionImages,
         description: input.description?.trim(),
         imageUrl: input.imageUrl?.trim() || undefined,
         isActive: true,
@@ -1056,6 +1063,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           | "fatGrams"
           | "allergens"
           | "preparationOptions"
+          | "preparationOptionImages"
           | "description"
           | "imageUrl"
           | "isActive"
@@ -1124,22 +1132,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (oldName !== newName && current.includes(newName)) {
         return { ok: false, error: "يوجد نوع آخر بنفس الاسم." };
       }
-      commitDb((prev) => ({
-        ...prev,
-        preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).map((t) =>
-          t === oldName ? newName : t
-        ),
-        meals: prev.meals.map((m) =>
-          m.preparationOptions?.includes(oldName)
-            ? {
-                ...m,
-                preparationOptions: m.preparationOptions.map((o) =>
-                  o === oldName ? newName : o
-                ),
-              }
-            : m
-        ),
-      }));
+      commitDb((prev) => {
+        const nextImages = { ...(prev.preparationImages ?? {}) };
+        if (oldName !== newName && nextImages[oldName]) {
+          nextImages[newName] = nextImages[oldName];
+          delete nextImages[oldName];
+        }
+        return {
+          ...prev,
+          preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).map((t) =>
+            t === oldName ? newName : t
+          ),
+          preparationImages: nextImages,
+          meals: prev.meals.map((m) =>
+            m.preparationOptions?.includes(oldName)
+              ? {
+                  ...m,
+                  preparationOptions: m.preparationOptions.map((o) =>
+                    o === oldName ? newName : o
+                  ),
+                }
+              : m
+          ),
+        };
+      });
       return { ok: true };
     },
     [db.preparationTypes, commitDb]
@@ -1147,21 +1163,85 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deletePreparationType = useCallback(
     (name: string): ActionResult => {
-      commitDb((prev) => ({
-        ...prev,
-        preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).filter(
-          (t) => t !== name
-        ),
-        meals: prev.meals.map((m) =>
-          m.preparationOptions?.includes(name)
-            ? {
-                ...m,
-                preparationOptions: m.preparationOptions.filter((o) => o !== name),
-              }
-            : m
-        ),
-      }));
+      commitDb((prev) => {
+        const nextImages = { ...(prev.preparationImages ?? {}) };
+        delete nextImages[name];
+        return {
+          ...prev,
+          preparationTypes: (prev.preparationTypes ?? DEFAULT_PREPARATION_TYPES).filter(
+            (t) => t !== name
+          ),
+          preparationImages: nextImages,
+          meals: prev.meals.map((m) =>
+            m.preparationOptions?.includes(name)
+              ? {
+                  ...m,
+                  preparationOptions: m.preparationOptions.filter((o) => o !== name),
+                }
+              : m
+          ),
+        };
+      });
       return { ok: true };
+    },
+    [commitDb]
+  );
+
+  const addPreparationImage = useCallback(
+    (prepName: string, imageUrl: string) => {
+      const key = prepName.trim();
+      if (!key || !imageUrl) return;
+      commitDb((prev) => {
+        const currentMap = prev.preparationImages ?? {};
+        const existing = currentMap[key] ?? [];
+        return {
+          ...prev,
+          preparationImages: {
+            ...currentMap,
+            [key]: [...existing, imageUrl],
+          },
+        };
+      });
+    },
+    [commitDb]
+  );
+
+  const replacePreparationImage = useCallback(
+    (prepName: string, index: number, imageUrl: string) => {
+      const key = prepName.trim();
+      if (!key || !imageUrl) return;
+      commitDb((prev) => {
+        const currentMap = prev.preparationImages ?? {};
+        const existing = [...(currentMap[key] ?? [])];
+        if (index < 0 || index >= existing.length) return prev;
+        existing[index] = imageUrl;
+        return {
+          ...prev,
+          preparationImages: {
+            ...currentMap,
+            [key]: existing,
+          },
+        };
+      });
+    },
+    [commitDb]
+  );
+
+  const removePreparationImage = useCallback(
+    (prepName: string, index: number) => {
+      const key = prepName.trim();
+      if (!key) return;
+      commitDb((prev) => {
+        const currentMap = prev.preparationImages ?? {};
+        const existing = (currentMap[key] ?? []).filter((_, idx) => idx !== index);
+        const nextMap = { ...currentMap };
+        if (existing.length === 0) delete nextMap[key];
+        else nextMap[key] = existing;
+        return {
+          ...prev,
+          preparationImages: nextMap,
+        };
+      });
     },
     [commitDb]
   );
@@ -3211,6 +3291,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     addPreparationType,
     updatePreparationType,
     deletePreparationType,
+    addPreparationImage,
+    replacePreparationImage,
+    removePreparationImage,
     updateCustomerImage,
     updateCustomerDetails,
     deleteCustomer,

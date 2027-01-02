@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { AccessibleModal } from "@/components/AccessibleModal";
-import { ImageUploadField } from "@/components/ImageUploadField";
+import { ImageUploadField, PreparationOptionsWithImages } from "@/components/ImageUploadField";
 import { useStore } from "@/lib/store";
 import { COMMON_ALLERGENS } from "@/lib/validation";
 import { DEFAULT_PREPARATION_TYPES } from "@/types/database";
@@ -58,6 +58,7 @@ export default function CatalogManagementPage() {
   const [newMealProtein, setNewMealProtein] = useState<string>("35");
   const [newMealAllergens, setNewMealAllergens] = useState<string[]>([]);
   const [newMealOptions, setNewMealOptions] = useState<string[]>([]);
+  const [newMealOptionImages, setNewMealOptionImages] = useState<Record<string, string[]>>({});
   const [newOptionInput, setNewOptionInput] = useState("");
   const [newMealDesc, setNewMealDesc] = useState("");
   const [newMealImage, setNewMealImage] = useState("");
@@ -71,6 +72,7 @@ export default function CatalogManagementPage() {
     description: "",
     imageUrl: "",
     preparationOptions: [] as string[],
+    preparationOptionImages: {} as Record<string, string[]>,
   });
   const [editOptionInput, setEditOptionInput] = useState("");
 
@@ -121,6 +123,7 @@ export default function CatalogManagementPage() {
       proteinGrams: newMealProtein ? Number(newMealProtein) : undefined,
       allergens: newMealAllergens,
       preparationOptions: newMealOptions,
+      preparationOptionImages: Object.keys(newMealOptionImages).length ? newMealOptionImages : undefined,
       description: newMealDesc,
       imageUrl: newMealImage,
     });
@@ -130,6 +133,7 @@ export default function CatalogManagementPage() {
     setNewMealImage("");
     setNewMealAllergens([]);
     setNewMealOptions([]);
+    setNewMealOptionImages({});
     setNewOptionInput("");
     setNewMealWeight(200);
     setNewMealPrice(35);
@@ -536,27 +540,12 @@ export default function CatalogManagementPage() {
                   إضافة نوع
                 </button>
               </div>
-              {newMealOptions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {newMealOptions.map((opt) => (
-                    <span
-                      key={opt}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold"
-                    >
-                      {opt}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setNewMealOptions((prev) => prev.filter((x) => x !== opt))
-                        }
-                        className="text-emerald-700 hover:text-rose-700"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <PreparationOptionsWithImages
+                options={newMealOptions}
+                optionImages={newMealOptionImages}
+                onChangeOptions={setNewMealOptions}
+                onChangeOptionImages={setNewMealOptionImages}
+              />
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
@@ -786,30 +775,16 @@ export default function CatalogManagementPage() {
                             +
                           </button>
                         </div>
-                        {editMealForm.preparationOptions.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {editMealForm.preparationOptions.map((opt) => (
-                              <span
-                                key={opt}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold"
-                              >
-                                {opt}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditMealForm((f) => ({
-                                      ...f,
-                                      preparationOptions:
-                                        f.preparationOptions.filter((x) => x !== opt),
-                                    }))
-                                  }
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <PreparationOptionsWithImages
+                          options={editMealForm.preparationOptions}
+                          optionImages={editMealForm.preparationOptionImages}
+                          onChangeOptions={(next) =>
+                            setEditMealForm((f) => ({ ...f, preparationOptions: next }))
+                          }
+                          onChangeOptionImages={(next) =>
+                            setEditMealForm((f) => ({ ...f, preparationOptionImages: next }))
+                          }
+                        />
                       </div>
                       <div className="flex gap-2 pt-1">
                         <button
@@ -823,6 +798,9 @@ export default function CatalogManagementPage() {
                               description: editMealForm.description.trim() || undefined,
                               imageUrl: editMealForm.imageUrl || undefined,
                               preparationOptions: editMealForm.preparationOptions,
+                              preparationOptionImages: Object.keys(editMealForm.preparationOptionImages).length
+                                ? editMealForm.preparationOptionImages
+                                : undefined,
                             });
                             setEditingMealId(null);
                             showMsg("ok", "تم تحديث بيانات الصنف وحفظ الصورة بنجاح.");
@@ -911,9 +889,34 @@ export default function CatalogManagementPage() {
                             )}
                             {meal.preparationOptions &&
                               meal.preparationOptions.length > 0 && (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                                  الأنواع: {meal.preparationOptions.join(" / ")}
-                                </span>
+                                <div className="w-full pt-1.5 space-y-1">
+                                  <div className="text-[10px] font-bold text-slate-500">طرق التحضير المتاحة:</div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {meal.preparationOptions.map((opt) => {
+                                      const imgs = meal.preparationOptionImages?.[opt] ?? [];
+                                      return (
+                                        <span
+                                          key={opt}
+                                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-900 font-bold border border-emerald-200"
+                                        >
+                                          {imgs[0] && (
+                                            <img
+                                              src={imgs[0]}
+                                              alt={opt}
+                                              className="w-5 h-5 rounded-md object-cover border border-emerald-200"
+                                            />
+                                          )}
+                                          <span>{opt}</span>
+                                          {imgs.length > 1 && (
+                                            <span className="text-[9px] px-1 rounded bg-emerald-600 text-white">
+                                              +{imgs.length - 1}
+                                            </span>
+                                          )}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
                               )}
                           </div>
                         </div>
@@ -947,6 +950,11 @@ export default function CatalogManagementPage() {
                                 description: meal.description ?? "",
                                 imageUrl: meal.imageUrl ?? "",
                                 preparationOptions: meal.preparationOptions ?? [],
+                                preparationOptionImages: meal.preparationOptionImages
+                                  ? Object.fromEntries(
+                                      Object.entries(meal.preparationOptionImages).map(([k, v]) => [k, [...v]])
+                                    )
+                                  : {},
                               });
                               setEditOptionInput("");
                             }}

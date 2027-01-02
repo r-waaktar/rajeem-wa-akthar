@@ -32,6 +32,7 @@ export interface Meal {
   fatGrams?: number;
   allergens?: string[];
   preparationOptions?: string[];
+  preparationOptionImages?: Record<string, string[]>;
   description?: string;
   imageUrl?: string;
   isActive: boolean;
@@ -406,6 +407,7 @@ export interface AppDatabase {
   deliveryOrders?: DeliveryOrder[];
   driverSettlements?: DriverSettlement[];
   preparationTypes?: string[];
+  preparationImages?: Record<string, string[]>;
   packages: SubscriptionPackage[];
   staff: StaffUser[];
   businessProfile: BusinessProfile;
